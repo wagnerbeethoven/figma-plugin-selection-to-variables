@@ -5,6 +5,47 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [1.4.0] — 2026-10-10
+
+### Added
+
+- Primitive and semantic naming modes, purpose-specific numeric tokens and shared primitive aliases.
+- Search by token/style name, category and source layer; preserved edits and inclusion across rescans.
+- Paginated token/style review (50 cards) and creation/design-guide previews (100 rows).
+- Read-only creation preview and validation before known-conflict mutations, with retry after an unanswered preview.
+- Configurable design-guide sections, final spacing values, full token paths and primitive references.
+- Documentation headings in English, Brazilian Portuguese and Spanish; generation progress, completed-frame counts and unavailable-font warnings.
+- Persistent creation summaries and per-layer/property application failures.
+
+### Changed
+
+- Collection and mode start as `Selection Variables` and `Base` in every new session, with editing and existing destinations still available.
+- Variable reuse matches names in the selected collection/mode. Equal values alone no longer merge different roles. Existing variables are not automatically renamed or migrated.
+- Solid fills and strokes are collected/bound independently; style lookup follows alias chains and prioritizes semantic roles.
+- Badge colors have explicit light/dark pairs; the accent follows Figma's effective theme.
+- Compact-window layouts accommodate reduced width and zoom; documentation text is at least 12 px.
+
+### Fixed
+
+- Startup metadata and read-only previews no longer hold the mutation/scan queue.
+- Scan completion releases controls directly; unanswered scans recover with a warning.
+- Search now filters tokens as well as styles, without changing inclusion.
+- Group checkboxes immediately reflect partial selections, including ancestors and other pages.
+- Empty outputs no longer enable creation or block valid style outputs.
+- Planning errors and accessible control names are translated into all three supported languages.
+- Focus/page state survives group selection; guide section changes preserve focus and preview expansion.
+- Loading spinners respect reduced motion; generated guides expose loading and recovery states.
+- Export detects duplicate/path collisions and treats prototype-like path names safely.
+- Watch builds regenerate the final HTML after script or template changes.
+
+### Validation and limits
+
+- Automated tests, TypeScript and production build are checked for this release.
+- Final rendered, keyboard and assistive validation inside Figma remains pending.
+- Preflight handles known conflicts; unexpected Figma API errors do not have transactional rollback.
+
+---
+
 ## [1.2.0] — 2026-05-17
 
 ### Added

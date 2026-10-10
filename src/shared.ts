@@ -26,15 +26,16 @@ export function round(value: number): number {
 }
 
 export function hasSome(input: string, terms: string[]): boolean {
-  return terms.some((term) => input.includes(term));
+  const words = new Set(slugify(input).split("-"));
+  return terms.some((term) => words.has(slugify(term)));
 }
 
 export function inferRole(context: string): string {
-  if (hasSome(context, ["primary", "brand", "main", "accent", "key"])) return "primary";
+  if (hasSome(context, ["primary", "brand", "main", "accent", "key", "primario", "principal"])) return "primary";
   if (hasSome(context, ["secondary", "support", "alt", "auxiliary", "sub"])) return "secondary";
-  if (hasSome(context, ["success", "positive", "approved", "done", "confirm", "complete", "valid"])) return "success";
+  if (hasSome(context, ["success", "positive", "approved", "done", "confirm", "complete", "valid", "sucesso", "exito", "aprovado"])) return "success";
   if (hasSome(context, ["warning", "alert", "caution", "attention", "moderate"])) return "warning";
-  if (hasSome(context, ["danger", "error", "destructive", "negative", "critical", "fail", "invalid", "remove", "delete"])) return "danger";
+  if (hasSome(context, ["danger", "error", "destructive", "negative", "critical", "fail", "invalid", "remove", "delete", "erro", "perigo", "invalido"])) return "danger";
   if (hasSome(context, ["info", "informational", "notice", "hint", "help", "tip"])) return "info";
   return "neutral";
 }
@@ -42,7 +43,7 @@ export function inferRole(context: string): string {
 export function inferState(context: string): string {
   if (hasSome(context, ["hover", "hovered", "mouseover"])) return "hover";
   if (hasSome(context, ["active", "pressed", "clicked", "down"])) return "active";
-  if (hasSome(context, ["disabled", "inactive", "unavailable", "muted"])) return "disabled";
+  if (hasSome(context, ["disabled", "inactive", "unavailable", "muted", "desativado", "inativo", "deshabilitado"])) return "disabled";
   if (hasSome(context, ["focus", "focused"])) return "focus";
   if (hasSome(context, ["selected", "checked"])) return "selected";
   if (hasSome(context, ["visited"])) return "visited";
@@ -53,7 +54,7 @@ export function buildVariableLookupKey(type: VariableKind, name: string): string
   return `${type}:${sanitizeVariableName(name)}`;
 }
 
-/** r, g, b: 0-1 (Figma format). a: 0-1. Returns palette name like "teal-500" or "red-300-a50". */
+/** r, g, b: 0-1 (Figma format). a: 0-1. Returns palette name like "teal/500" or "red/300-a50" — family and shade nest under "/" so Figma groups them into a folder per hue family. */
 export function rgbaToPaletteName(r: number, g: number, b: number, a: number): string {
   const r255 = Math.round(r * 255);
   const g255 = Math.round(g * 255);
@@ -66,8 +67,8 @@ export function rgbaToPaletteName(r: number, g: number, b: number, a: number): s
   if (max === min) {
     if (l <= 0.05) return `black${alphaSuffix}`;
     if (l >= 0.95) return `white${alphaSuffix}`;
-    const shade = Math.max(100, Math.min(900, Math.round(l * 8) * 100 + 100));
-    return `gray-${shade}${alphaSuffix}`;
+    const shade = Math.max(100, Math.min(900, Math.round((1 - l) * 8) * 100 + 100));
+    return `gray/${shade}${alphaSuffix}`;
   }
 
   const d = max - min;
@@ -83,7 +84,7 @@ export function rgbaToPaletteName(r: number, g: number, b: number, a: number): s
     hDeg < 285 ? "indigo" : hDeg < 330 ? "purple" : hDeg < 350 ? "pink"   : "red";
 
   const shade = Math.max(100, Math.min(900, Math.round((1 - l) * 8) * 100 + 100));
-  return `${family}-${shade}${alphaSuffix}`;
+  return `${family}/${shade}${alphaSuffix}`;
 }
 
 export function ensureUniqueVariableName(
@@ -114,4 +115,63 @@ export function ensureUniqueVariableName(
 
   usedKeys.add(buildVariableLookupKey(type, candidate));
   return candidate;
+}
+
+export type SnapMode = "grid" | "exact";
+
+export type GridConfig = {
+  enabled: boolean;
+  snapMode: SnapMode;
+  baseUnit: number;
+  customSteps?: number[];
+};
+
+const GRID_MULTIPLIERS = [1, 2, 3, 4, 6, 8, 10, 12, 16, 20, 24, 32];
+
+function gridCap(baseUnit: number): number {
+  if (baseUnit <= 4) return 96;
+  if (baseUnit <= 8) return 128;
+  return baseUnit * 16;
+}
+
+/** Derives a spacing scale from either a custom step list or a base-unit multiplier table. */
+export function generateGridScale(baseUnit: number, customSteps?: number[]): number[] {
+  if (customSteps && customSteps.length > 0) {
+    const cleaned = customSteps
+      .filter((n) => Number.isFinite(n) && n > 0)
+      .map((n) => round(n));
+    return [...new Set(cleaned)].sort((a, b) => a - b);
+  }
+
+  const cap = gridCap(baseUnit);
+  const steps = GRID_MULTIPLIERS
+    .map((m) => round(baseUnit * m))
+    .filter((n) => n <= cap);
+  return [...new Set(steps)].sort((a, b) => a - b);
+}
+
+/** Snaps a value to the nearest step in scale; ties resolve to the lower step. Returns value unchanged if scale is empty. */
+export function snapToScale(value: number, scale: number[]): number {
+  if (scale.length === 0) return value;
+
+  let closest = scale[0];
+  let closestDiff = Math.abs(value - closest);
+  for (let i = 1; i < scale.length; i++) {
+    const diff = Math.abs(value - scale[i]);
+    if (diff < closestDiff) {
+      closest = scale[i];
+      closestDiff = diff;
+    }
+  }
+  return closest;
+}
+
+/** Root variable name for a spacing/grid step, e.g. buildGridStepName(16) -> "primitive/spacing/16". */
+export function buildGridStepName(step: number): string {
+  return `primitive/spacing/${normalizeNumber(round(step))}`;
+}
+
+/** Root variable name for a color palette bucket, e.g. buildPaletteRootName("blue/500") -> "primitive/color/blue/500". */
+export function buildPaletteRootName(bucket: string): string {
+  return `primitive/color/${bucket}`;
 }

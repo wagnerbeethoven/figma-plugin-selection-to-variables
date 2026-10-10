@@ -20,7 +20,7 @@ esbuild.buildSync({
   external: ["node:test", "node:assert/strict"]
 });
 
-const result = spawnSync(process.execPath, ["--test", outfile], {
+const result = spawnSync(process.execPath, ["--test", outfile, path.join(root, "tests", "backend.test.cjs"), path.join(root, "tests", "ui-flow.test.cjs")], {
   cwd: root,
   stdio: "inherit"
 });

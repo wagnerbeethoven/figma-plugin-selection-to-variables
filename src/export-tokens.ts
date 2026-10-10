@@ -11,6 +11,7 @@ export type ExportableValue =
   | number;
 
 export type ExportableItem = {
+  primitiveName?: string;
   name: string;
   type: VariableKind;
   category: string;
@@ -34,6 +35,20 @@ export type TokenTree = {
 };
 
 export function buildTokenTree(items: ExportableItem[]): TokenTree {
+  if (items.some(item => item.primitiveName)) {
+    const roots = new Map<string, ExportableItem>();
+    const aliases: ExportableItem[] = [];
+    for (const item of items) {
+      const name = item.primitiveName ?? item.name;
+      const existing = roots.get(name);
+      if (existing && JSON.stringify(existing.value) !== JSON.stringify(item.value)) {
+        throw new Error(`Conflicting primitive value: ${name}`);
+      }
+      if (!existing) roots.set(name, { ...item, name });
+      if (item.name !== name) aliases.push({ ...item, value: `{${name.replace(/\//g, ".")}}` });
+    }
+    return buildRawTree([...roots.values(), ...aliases]);
+  }
   const colorItems = items.filter((item) => item.type === "COLOR");
   const otherItems = items.filter((item) => item.type !== "COLOR");
 
@@ -65,21 +80,23 @@ export function buildTokenTree(items: ExportableItem[]): TokenTree {
     paletteItems.push({ ...source, name: `color/palette/${paletteName}`, category: "palette" });
   }
 
-  // Semantic items — references to palette
+  // Semantic items — references to palette. DTCG reference paths nest with ".",
+  // while paletteName nests with "/" (family/shade) — convert for this reference only.
   const semanticItems: ExportableItem[] = colorItems.map((item) => {
     const rgba = item.value as Extract<ExportableValue, { r: number; g: number; b: number; a: number }>;
     const valueKey = `${rgba.r}:${rgba.g}:${rgba.b}:${rgba.a}`;
-    return { ...item, value: `{color.palette.${paletteMap.get(valueKey)!}}` };
+    const referencePath = paletteMap.get(valueKey)!.replace(/\//g, ".");
+    return { ...item, value: `{color.palette.${referencePath}}` };
   });
 
   return buildRawTree([...paletteItems, ...semanticItems, ...otherItems]);
 }
 
 function buildRawTree(items: ExportableItem[]): TokenTree {
-  const root: TokenTree = {};
+  const root: TokenTree = Object.create(null);
 
   items.forEach((item) => {
-    const path = item.name.split("/").filter(Boolean);
+    const path = item.name.split("/").map(segment => segment.trim()).filter(Boolean);
     if (path.length === 0) return;
 
     let current: TokenTree = root;
@@ -88,12 +105,18 @@ function buildRawTree(items: ExportableItem[]): TokenTree {
       if (!key) return;
 
       if (index === path.length - 1) {
+        if (Object.prototype.hasOwnProperty.call(current, key)) {
+          throw new Error(`Conflicting token path: ${item.name}`);
+        }
         current[key] = buildTokenLeaf(item);
         return;
       }
 
-      if (!current[key] || isTokenLeaf(current[key])) {
-        current[key] = {};
+      if (isTokenLeaf(current[key])) {
+        throw new Error(`Conflicting token path: ${item.name}`);
+      }
+      if (!Object.prototype.hasOwnProperty.call(current, key)) {
+        current[key] = Object.create(null);
       }
 
       current = current[key] as TokenTree;

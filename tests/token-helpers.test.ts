@@ -1,15 +1,25 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { selectReviewedCandidates } from "../src/operations";
+import { reconcileReview, matchesSearch } from "../src/review";
+import { buildVariablePlan, resolveAliasValue } from "../src/variable-plan";
+import { primitiveName, suggestedName, semanticContext, disambiguateTokenNames } from "../src/naming";
 
 import {
   type VariableKind,
+  buildGridStepName,
+  buildPaletteRootName,
   buildVariableLookupKey,
   ensureUniqueVariableName,
+  generateGridScale,
   inferRole,
+  inferState,
   normalizeNumber,
+  rgbaToPaletteName,
   round,
   sanitizeVariableName,
   slugify,
+  snapToScale,
 } from "../src/shared";
 import {
   buildExportFilename,
@@ -57,6 +67,78 @@ test("ensureUniqueVariableName disambiguates collisions deterministically", () =
   assert.equal(first, "color/action/primary");
   assert.match(second, /^color\/action\/primary\/color-2/);
   assert.notEqual(buildVariableLookupKey("COLOR", first), buildVariableLookupKey("COLOR", second));
+});
+
+test("generateGridScale derives multiples of base unit within cap", () => {
+  assert.deepEqual(generateGridScale(8), [8, 16, 24, 32, 48, 64, 80, 96, 128]);
+});
+
+test("generateGridScale caps lower for smaller base units", () => {
+  const scale = generateGridScale(4);
+  assert.ok(Math.max(...scale) <= 96);
+  assert.deepEqual(scale, [4, 8, 12, 16, 24, 32, 40, 48, 64, 80, 96]);
+});
+
+test("generateGridScale scales cap up for larger base units", () => {
+  const scale = generateGridScale(10);
+  assert.deepEqual(scale, [10, 20, 30, 40, 60, 80, 100, 120, 160]);
+});
+
+test("generateGridScale uses custom steps when provided, ignoring baseUnit", () => {
+  assert.deepEqual(generateGridScale(8, [5, 15, 15, 30]), [5, 15, 30]);
+});
+
+test("snapToScale finds nearest step", () => {
+  assert.equal(snapToScale(17, [8, 16, 24, 32]), 16);
+});
+
+test("snapToScale ties resolve to the lower step", () => {
+  assert.equal(snapToScale(12, [8, 16]), 8);
+});
+
+test("snapToScale clamps below range to the lowest step", () => {
+  assert.equal(snapToScale(4, [8, 16]), 8);
+});
+
+test("snapToScale clamps above range to the highest step", () => {
+  assert.equal(snapToScale(100, [8, 16]), 16);
+});
+
+test("snapToScale returns value unchanged when scale is empty", () => {
+  assert.equal(snapToScale(8, []), 8);
+});
+
+test("buildGridStepName formats root spacing variable names", () => {
+  assert.equal(buildGridStepName(16), "primitive/spacing/16");
+  assert.equal(buildGridStepName(15.35), "primitive/spacing/15-35");
+});
+
+test("buildGridStepName collapses near-identical floats to the same key", () => {
+  assert.equal(buildGridStepName(15.3500001), buildGridStepName(15.35));
+});
+
+test("buildPaletteRootName formats root color variable names", () => {
+  assert.equal(buildPaletteRootName("blue-500"), "primitive/color/blue-500");
+});
+
+test("rgbaToPaletteName nests chromatic colors as family/shade", () => {
+  assert.equal(rgbaToPaletteName(0, 0, 1, 1), "blue/500");
+});
+
+test("rgbaToPaletteName nests gray as its own family", () => {
+  assert.equal(rgbaToPaletteName(0.5, 0.5, 0.5, 1), "gray/500");
+});
+
+test("rgbaToPaletteName keeps black as a flat single-value group", () => {
+  assert.equal(rgbaToPaletteName(0, 0, 0, 1), "black");
+});
+
+test("rgbaToPaletteName keeps white as a flat single-value group", () => {
+  assert.equal(rgbaToPaletteName(1, 1, 1, 1), "white");
+});
+
+test("rgbaToPaletteName attaches alpha suffix to the shade, not the family", () => {
+  assert.equal(rgbaToPaletteName(0, 0, 1, 0.5), "blue/500-a50");
 });
 
 test("serializeValue exports color as hex when alpha is 1", () => {
@@ -109,12 +191,20 @@ test("buildTokenTree nests tokens by variable path", () => {
     }
   ]);
 
-  assert.deepEqual(tree, {
+  assert.deepEqual(JSON.parse(JSON.stringify(tree)), {
     color: {
+      palette: {
+        green: {
+          "500": {
+            value: "#00ff00", type: "color", category: "palette",
+            occurrences: 3, description: "base", sources: ["Button"]
+          }
+        }
+      },
       action: {
         primary: {
           base: {
-            value: "#00ff00",
+            value: "{color.palette.green.500}",
             type: "color",
             category: "action/primary",
             occurrences: 3,
@@ -149,4 +239,97 @@ test("mapTokenType returns export token types", () => {
 
 test("buildExportFilename normalizes collection name", () => {
   assert.equal(buildExportFilename("Design Tokens Base"), "design-tokens-base.tokens.json");
+});
+
+test("review filters candidates and respects an empty selection", () => {
+  const candidates = [{ key: "a" }, { key: "b" }];
+  assert.deepEqual(selectReviewedCandidates(candidates, [{ key: "b", name: "Renamed" }]), [{ key: "b" }]);
+  assert.deepEqual(selectReviewedCandidates(candidates, []), []);
+  assert.deepEqual(selectReviewedCandidates(candidates), candidates);
+});
+
+test("export rejects duplicate and prefix collisions in either order", () => {
+  const token = (name: string) => ({ name, type: "FLOAT" as const, value: 8, category: "size", description: "", occurrences: 1, sources: [] });
+  for (const names of [["size/gap", "size/gap"], ["size/gap", "size/gap/small"], ["size/gap/small", "size/gap"]]) {
+    assert.throws(() => buildTokenTree(names.map(token)), /Conflicting token path/);
+  }
+});
+
+test("export treats prototype property names as ordinary paths", () => {
+  const tree = buildTokenTree([{ name: "__proto__/constructor", type: "FLOAT", value: 8, category: "size", description: "", occurrences: 1, sources: [] }]);
+  assert.equal(Object.getPrototypeOf(tree), null);
+  assert.equal((tree.__proto__.constructor as unknown as { value: number }).value, 8);
+});
+
+test("role and state match complete words and closest context", () => {
+  assert.equal(inferRole("invalid"), "danger");
+  assert.equal(inferState("inactive"), "disabled");
+  assert.equal(inferRole("keyboard"), "neutral");
+  assert.equal(semanticContext(["Primary Button", "Error label"]).role, "danger");
+  assert.equal(semanticContext(["Active Button", "Disabled Icon"]).state, "disabled");
+});
+
+test("numeric primitives separate spacing, typography, radius and dimensions", () => {
+  assert.equal(primitiveName("FLOAT", "layout/padding", 16), "primitive/spacing/16");
+  assert.equal(primitiveName("FLOAT", "shape/radius", 16), "primitive/radius/16");
+  assert.equal(primitiveName("FLOAT", "typography/font-size", 16), "primitive/typography/font-size/16");
+  assert.equal(primitiveName("FLOAT", "icon/width", 16), "primitive/size/16");
+});
+
+test("palette names preserve exact colors within the same hue bucket", () => {
+  assert.notEqual(primitiveName("COLOR", "text", {r:0,g:0,b:1,a:1}), primitiveName("COLOR", "text", {r:0,g:0.01,b:1,a:1}));
+  assert.ok(rgbaToPaletteName(0.2, 0.2, 0.2, 1) > rgbaToPaletteName(0.8, 0.8, 0.8, 1));
+});
+
+test("semantic paths and collision suffixes remain stable after reorder", () => {
+  assert.equal(suggestedName("semantic", "FLOAT", "layout/padding", 16, ["Button"]), "semantic/spacing/button/padding");
+  const make = () => [{id:"a",name:"semantic/color/text/default"},{id:"b",name:"semantic/color/text/default"}];
+  const first = disambiguateTokenNames(make());
+  const second = disambiguateTokenNames(make().reverse()).reverse();
+  assert.deepEqual(first, second);
+});
+
+test("semantic export shares roots while preserving distinct functions", () => {
+  const base = {type:"FLOAT" as const, value:16, category:"layout/padding", description:"", occurrences:1, sources:[], primitiveName:"primitive/spacing/16"};
+  const tree = JSON.parse(JSON.stringify(buildTokenTree([{...base,name:"semantic/spacing/button/padding"},{...base,name:"semantic/spacing/card/padding"}])));
+  assert.equal(tree.primitive.spacing[16].value,16);
+  assert.equal(tree.semantic.spacing.button.padding.value,"{primitive.spacing.16}");
+  assert.equal(tree.semantic.spacing.card.padding.value,"{primitive.spacing.16}");
+});
+
+test("review preserves edits and inclusion while marking changed values", () => {
+  const first = reconcileReview([{name:"primitive/spacing/16",value:16}], [], () => "binding");
+  first[0].name="custom/padding"; first[0].include=false;
+  const second=reconcileReview([{name:"primitive/spacing/24",value:24}],first,()=>"binding");
+  assert.equal(second[0].name,"custom/padding");
+  assert.equal(second[0].include,false);
+  assert.equal(second[0].changed,true);
+  assert.equal(reconcileReview([{name:"unique",value:1}],[],()=>"new")[0].include,true);
+});
+
+test("search matches group and source without changing inclusion", () => {
+  assert.equal(matchesSearch({name:"primitive/spacing/16",sources:["Card > Header"]},"header"),true);
+  assert.equal(matchesSearch({name:"primitive/radius/8"},"spacing"),false);
+});
+
+test("preflight classifies creates, unchanged values and updates", () => {
+  const item=(name:string,value:number)=>({id:name,name,type:"FLOAT" as const,value,include:true});
+  const plan=buildVariablePlan([item("a",16),item("b",24),item("c",8)],{},[{id:"a",name:"a",type:"FLOAT",value:16},{id:"b",name:"b",type:"FLOAT",value:16}],[]);
+  assert.deepEqual(plan.map(entry=>entry.action),["reuse","update","create"]);
+  assert.throws(()=>buildVariablePlan([item("bad",NaN)],{},[],[]),/Invalid/);
+});
+
+test("preflight detects all primitive and type conflicts before execution", () => {
+  const items=[{id:"a",name:"semantic/spacing/button/gap",primitiveName:"primitive/spacing/16",category:"layout/gap",type:"FLOAT" as const,value:16,include:true},{id:"b",name:"semantic/spacing/card/gap",primitiveName:"primitive/spacing/24",category:"layout/gap",type:"FLOAT" as const,value:24,include:true}];
+  assert.throws(()=>buildVariablePlan(items,{namingMode:"semantic"},[],[{id:"root",name:"primitive/spacing/24",type:"FLOAT",value:99}]),/Primitive conflicts/);
+  assert.throws(()=>buildVariablePlan(items,{},[{id:"target",name:items[0].name,type:"COLOR",value:{}}],[]),/type conflict/);
+});
+
+test("alias resolution follows modes and detects cycles", () => {
+  const root={id:"root",valuesByMode:{value:16}};
+  const alias={id:"alias",valuesByMode:{dark:{type:"VARIABLE_ALIAS",id:"root"}}};
+  const vars=new Map<string,{id:string;valuesByMode:Record<string,unknown>}>([[root.id,root],[alias.id,alias]]);
+  assert.equal(resolveAliasValue(alias,vars,v=>v.id==='alias'?'dark':'value'),16);
+  vars.set("root",{id:"root",valuesByMode:{value:{type:"VARIABLE_ALIAS",id:"alias"}}});
+  assert.throws(()=>resolveAliasValue(alias,vars,v=>v.id==='alias'?'dark':'value'),/Cyclic/);
 });

@@ -1,0 +1,75 @@
+import { primitiveName, numericPurpose, type NamingMode } from "./naming";
+import { PlanError } from "./plan-errors";
+import { sanitizeVariableName, buildGridStepName, generateGridScale, round, snapToScale, type GridConfig, type VariableKind } from "./shared";
+
+export type PlannedItem = { id: string; name: string; type: VariableKind; value: unknown; include: boolean; category?: string; primitiveName?: string };
+export type VariableSnapshot = { id: string; name: string; type: string; value: unknown };
+export type PlanOptions = { namingMode?: NamingMode; colorAliasEnabled?: boolean; gridConfig?: GridConfig };
+export type PlanEntry = { item: PlannedItem; name: string; value: unknown; rootName?: string; action: "create" | "reuse" | "update" };
+
+export function equalValues(a: unknown, b: unknown): boolean {
+  if (a && b && typeof a === "object" && typeof b === "object") {
+    const left = a as Record<string, unknown>, right = b as Record<string, unknown>;
+    const keys = Object.keys(left).sort();
+    return keys.length === Object.keys(right).length && keys.every(key => equalValues(left[key], right[key]));
+  }
+  return a === b;
+}
+
+function validateValue(item: PlannedItem) {
+  if (item.type === "FLOAT" && typeof item.value === "number" && Number.isFinite(item.value)) return;
+  if (item.type === "STRING" && typeof item.value === "string") return;
+  if (item.type === "COLOR" && item.value && typeof item.value === "object" && ["r", "g", "b", "a"].every(key => {
+    const value = (item.value as Record<string, unknown>)[key]; return typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= 1;
+  })) return;
+  throw new PlanError("invalid_value", { type: item.type, name: item.name });
+}
+
+/** Pure preflight shared by preview and execution. Never mutates the Figma file. */
+export function buildVariablePlan(items: PlannedItem[], options: PlanOptions, target: VariableSnapshot[], roots: VariableSnapshot[]): PlanEntry[] {
+  const names = new Set<string>(), plannedRoots = new Map<string, { type: string; value: unknown }>();
+  const byName = new Map(target.map(v => [v.name, v]));
+  const rootsByName = new Map(roots.map(v => [v.name, v]));
+  return items.filter(item => item.include).map(item => {
+    validateValue(item);
+    const name = sanitizeVariableName(item.name);
+    if (!name || name.split("/").some(part => !part.trim())) throw new PlanError("empty_name");
+    if (names.has(name)) throw new PlanError("duplicate_name", { name });
+    names.add(name);
+    let value = item.value, rootName = item.primitiveName;
+    const snap = item.type === "FLOAT" && numericPurpose(item.category ?? "") === "spacing" && options.gridConfig?.enabled;
+    if (snap) {
+      const cfg = options.gridConfig!;
+      if (!Number.isFinite(cfg.baseUnit) || cfg.baseUnit <= 0) throw new PlanError("invalid_grid");
+      value = cfg.snapMode === "exact" ? round(Number(value)) : snapToScale(Number(value), generateGridScale(cfg.baseUnit, cfg.customSteps));
+      rootName = buildGridStepName(Number(value));
+    }
+    const aliases = options.namingMode === "semantic" || (item.type === "COLOR" && options.colorAliasEnabled) || snap;
+    rootName = aliases ? sanitizeVariableName(rootName ?? primitiveName(item.type, item.category ?? "size", value)) : undefined;
+    if (rootName === name) rootName = undefined;
+    if (rootName) {
+      const root = rootsByName.get(rootName) ?? plannedRoots.get(rootName);
+      if (root && (root.type !== item.type || !equalValues(root.value, value))) throw new PlanError("root_conflict", { name: rootName });
+      plannedRoots.set(rootName, { type: item.type, value });
+    }
+    const existing = byName.get(name);
+    if (existing && existing.type !== item.type) throw new PlanError("type_conflict", { name });
+    const root = rootName ? rootsByName.get(rootName) : undefined;
+    const desired = rootName ? { type: "VARIABLE_ALIAS", id: root?.id ?? `new:${rootName}` } : value;
+    return { item, name, value, rootName, action: !existing ? "create" : equalValues(existing.value, desired) ? "reuse" : "update" };
+  });
+}
+
+export function resolveAliasValue<T extends { id: string; valuesByMode: Record<string, unknown> }>(variable: T, variables: Map<string, T>, modeFor: (variable: T) => string | undefined): unknown {
+  const seen = new Set<string>();
+  let current: T | undefined = variable;
+  while (current) {
+    if (seen.has(current.id)) throw new PlanError("alias_cycle", { id: variable.id });
+    seen.add(current.id);
+    const mode = modeFor(current); if (!mode) return undefined;
+    const value = current.valuesByMode[mode];
+    if (!value || typeof value !== "object" || (value as {type?:string}).type !== "VARIABLE_ALIAS") return value;
+    current = variables.get((value as {id:string}).id);
+  }
+  return undefined;
+}

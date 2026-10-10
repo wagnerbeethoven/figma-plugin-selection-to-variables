@@ -1,12 +1,20 @@
+import { guideText } from "./guide-i18n";
+import { PlanError, formatPlanError } from "./plan-errors";
+import { buildVariablePlan, resolveAliasValue, type VariableSnapshot } from "./variable-plan";
+import { suggestedName, primitiveName, numericPurpose, disambiguateTokenNames, semanticContext, type NamingMode, type TokenBinding } from "./naming";
+import { selectReviewedCandidates } from "./operations";
 import {
+  buildGridStepName,
   buildVariableLookupKey,
-  ensureUniqueVariableName,
+  generateGridScale,
+  hasSome,
   inferRole,
   inferState,
   normalizeNumber,
-  rgbaToPaletteName,
   round,
   slugify,
+  snapToScale,
+  type GridConfig,
   type VariableKind,
 } from "./shared";
 import { type Locale, t } from "./i18n";
@@ -21,6 +29,8 @@ type RgbaValue = {
 };
 
 type RawItem = {
+  primitiveName: string;
+  bindings: TokenBinding[];
   id: string;
   group: ItemGroup;
   category: string;
@@ -73,6 +83,9 @@ type EffectStyleCandidate = {
 };
 
 type VariableDraft = {
+  category?: string;
+  primitiveName?: string;
+  bindings?: TokenBinding[];
   id: string;
   include: boolean;
   group: ItemGroup;
@@ -82,6 +95,7 @@ type VariableDraft = {
 };
 
 type ScanPayload = {
+  requestId?: number;
   type: "scan-result";
   items: RawItem[];
   colorStyles: Array<{
@@ -173,11 +187,14 @@ type TextStyleDiagnostics = {
 };
 
 type CreatePayload = {
-  type: "create-variables";
+  type: "create-variables" | "preview-variables";
   collectionName: string;
   modeName: string;
   bindToSelection: boolean;
   items: VariableDraft[];
+  namingMode?: NamingMode;
+  gridConfig?: GridConfig;
+  colorAliasEnabled?: boolean;
 };
 
 type CreateTextStylesPayload = {
@@ -209,7 +226,8 @@ type CreateEffectStylesPayload = {
 
 type GenerateDesignSystemPayload = {
   type: "generate-design-system";
-  colorItems: Array<{ name: string; value: RgbaValue }>;
+  locale?: Locale;
+  colorItems: Array<{ name: string; value: RgbaValue; primitiveName?: string }>;
   colorStyles: Array<{ name: string; value: RgbaValue }>;
   textStyles: Array<{
     name: string;
@@ -219,11 +237,12 @@ type GenerateDesignSystemPayload = {
       lineHeight: { unit: string; value?: number };
     };
   }>;
-  sizeItems: Array<{ name: string; value: number; category: string }>;
+  sizeItems: Array<{ name: string; value: number; category: string; primitiveName?: string }>;
   effectStyles: Array<{ name: string; effects: Array<Record<string, unknown>> }>;
 };
 
 type ScanRequest = {
+  namingMode?: NamingMode;
   type: "scan-selection";
   locale?: Locale;
 };
@@ -235,6 +254,7 @@ type LoadPrefsRequest = {
 type SavePrefsRequest = {
   type: "save-prefs";
   prefs: {
+    namingMode?: NamingMode;
     collectionName: string;
     modeName: string;
     repeatedOnly: boolean;
@@ -253,6 +273,7 @@ type OpenUrlRequest = {
   url: string;
 };
 
+let namingMode: NamingMode = "primitive";
 let autoScanSelection = false;
 let currentLocale: Locale = "en";
 let selectionScanTimer: number | undefined;
@@ -268,7 +289,38 @@ figma.showUI(__html__, {
 
 figma.ui.postMessage({ type: "backend-ready" } as BackendReadyPayload);
 
-figma.ui.onmessage = async (
+let messageQueue: Promise<void> = Promise.resolve();
+let activeRequestId: number | undefined;
+figma.ui.onmessage = (message) => {
+  if (message.type === "preview-variables") {
+    // A delayed read must not hold scans or writes in the operation queue.
+    void previewVariables(message);
+    return;
+  }
+  // Startup metadata must not hold the operation queue while Figma loads storage
+  // or collections. In particular, scanning needs neither of those APIs.
+  if (message.type === "load-prefs") {
+    void loadStartupData().catch((error) => postFeedback("error", String(error)));
+    return;
+  }
+  const selection = [...figma.currentPage.selection];
+  messageQueue = messageQueue.then(async () => {
+    operationSelection = selection;
+    activeRequestId = typeof message.requestId === "number" ? message.requestId : undefined;
+    fontLoads.clear();
+    applicationFailures = [];
+    try { await handleMessage(message); }
+    finally {
+      if (typeof message.requestId === "number") figma.ui.postMessage({ type: "operation-complete", requestId: message.requestId, failures: applicationFailures });
+      activeRequestId = undefined;
+    }
+  }).catch((error) => postFeedback("error", String(error)));
+};
+
+let operationSelection: readonly SceneNode[] | null = null;
+function currentSelection() { return operationSelection ?? figma.currentPage.selection; }
+
+const handleMessage = async (
   message:
     | ScanRequest
     | CreatePayload
@@ -283,9 +335,15 @@ figma.ui.onmessage = async (
 ) => {
   try {
     if (message.type === "scan-selection") {
+      if (message.namingMode) namingMode = message.namingMode;
       if (message.locale) currentLocale = message.locale;
       postFeedback("info", t("backend_scanning", currentLocale));
       postScanResult();
+      return;
+    }
+
+    if (message.type === "preview-variables") {
+      await previewVariables(message);
       return;
     }
 
@@ -314,19 +372,13 @@ figma.ui.onmessage = async (
     }
 
     if (message.type === "load-prefs") {
-      const prefs = await figma.clientStorage.getAsync("ui-prefs");
-      autoScanSelection = Boolean(prefs && prefs.autoScanSelection);
-      if (prefs?.locale) currentLocale = prefs.locale as Locale;
-      figma.ui.postMessage({
-        type: "prefs-loaded",
-        prefs: prefs ?? {}
-      });
-      await postCollectionsData();
+      await loadStartupData();
       return;
     }
 
     if (message.type === "save-prefs") {
       autoScanSelection = message.prefs.autoScanSelection;
+      if (message.prefs.namingMode) namingMode = message.prefs.namingMode;
       if (message.prefs.locale) currentLocale = message.prefs.locale;
       await figma.clientStorage.setAsync("ui-prefs", message.prefs);
       return;
@@ -351,10 +403,10 @@ figma.ui.onmessage = async (
       return;
     }
   } catch (error) {
-    const messageText = error instanceof Error ? error.message : "Unknown plugin error.";
+    const messageText = formatPlanError(error, currentLocale);
     figma.notify(messageText);
     postFeedback("error", messageText);
-  }
+  } finally { operationSelection = null; }
 };
 
 figma.on("selectionchange", () => {
@@ -375,33 +427,31 @@ function scheduleAutoScan() {
 
   selectionScanTimer = setTimeout(() => {
     selectionScanTimer = undefined;
-    postScanResult(true);
+    messageQueue = messageQueue.then(() => postScanResult(true)).catch((error) => postFeedback("error", String(error)));
   }, AUTO_SCAN_DEBOUNCE_MS) as unknown as number;
 }
 
 function postScanResult(silent = false) {
-  if (figma.currentPage.selection.length === 0) {
+  if (currentSelection().length === 0) {
     postFeedback("warning", t("backend_select_layer", currentLocale));
     return;
   }
 
   const { items, colorStyles, effectStyles, textStyles, textStyleDiagnostics, selectedNodeTypes, acceptedNodeTypes } = scanSelection(silent);
   const response: ScanPayload = {
+    requestId: activeRequestId,
     type: "scan-result",
     items,
     colorStyles: serializeColorStyles(colorStyles),
     effectStyles: serializeEffectStyles(effectStyles),
     textStyles: serializeTextStyles(textStyles),
-    selectionCount: figma.currentPage.selection.length,
+    selectionCount: currentSelection().length,
     repeatedCount: items.filter((item) => item.occurrences > 1).length,
     textStyleDiagnostics,
     selectedNodeTypes,
     acceptedNodeTypes
   };
   figma.ui.postMessage(response);
-  postColorStylesResult(colorStyles);
-  postEffectStylesResult(effectStyles);
-  postTextStylesResult(textStyles, textStyleDiagnostics);
 
   postFeedback(
     "success",
@@ -424,7 +474,7 @@ function scanSelection(silent = false): {
   selectedNodeTypes: string[];
   acceptedNodeTypes: string[];
 } {
-  const selection = figma.currentPage.selection;
+  const selection = currentSelection();
   const selectedNodeTypes = selection.map((node) => node.type);
   if (selection.length === 0) {
     if (!silent) {
@@ -464,14 +514,17 @@ function scanSelection(silent = false): {
   }
 
   const items = new Map<string, RawItem>();
-  for (const node of validSelection) {
-    visitNode(node, items, [node.name]);
+  const entries = flattenSelection(validSelection);
+  for (const { node, trail } of entries) {
+    collectColorItems(node, items, trail);
+    collectSizeItems(node, items, trail);
+    if (node.type === "TEXT") collectTextItems(node, items, trail);
   }
-  const colorStyles = collectColorStyleCandidatesFromNodes(validSelection);
-  const effectStyles = collectEffectStyleCandidatesFromNodes(validSelection);
-  const textStyleResult = collectTextStyleCandidatesFromNodes(validSelection);
+  const colorStyles = collectColorStyleCandidatesFromNodes(validSelection, entries);
+  const effectStyles = collectEffectStyleCandidatesFromNodes(validSelection, entries);
+  const textStyleResult = collectTextStyleCandidatesFromNodes(validSelection, entries);
   return {
-    items: disambiguateNames([...items.values()].sort((a, b) => {
+    items: disambiguateTokenNames([...items.values()].sort((a, b) => {
       if (b.occurrences !== a.occurrences) {
         return b.occurrences - a.occurrences;
       }
@@ -486,59 +539,52 @@ function scanSelection(silent = false): {
   };
 }
 
-function visitNode(node: SceneNode, items: Map<string, RawItem>, trail: string[]) {
-  collectColorItems(node, items, trail);
-  collectSizeItems(node, items, trail);
-
-  if (node.type === "TEXT") {
-    collectTextItems(node, items, trail);
+type NodeEntry = { node: SceneNode; trail: string[] };
+function flattenSelection(roots: readonly SceneNode[]): NodeEntry[] {
+  const entries: NodeEntry[] = [];
+  const seen = new Set<string>();
+  const stack = roots.map(node => ({ node, trail: [node.name] })).reverse();
+  while (stack.length) {
+    const entry = stack.pop()!;
+    if (seen.has(entry.node.id)) continue;
+    seen.add(entry.node.id); entries.push(entry);
+    if ("children" in entry.node) for (const child of [...entry.node.children].reverse()) stack.push({ node: child, trail: [...entry.trail, child.name] });
   }
-
-  if ("children" in node) {
-    for (const child of node.children) {
-      visitNode(child, items, [...trail, child.name]);
-    }
-  }
+  return entries;
 }
 
 function collectColorItems(node: SceneNode, items: Map<string, RawItem>, trail: string[]) {
-  if (!("fills" in node) || !Array.isArray(node.fills)) {
-    return;
-  }
-
-  const category = inferColorCategory(node, trail);
-  node.fills.forEach((paint) => {
-    if (paint.type !== "SOLID" || paint.visible === false) {
-      return;
-    }
-
-    const value = rgbaFromPaint(paint);
-    const key = `color:${value.r}:${value.g}:${value.b}:${value.a}`;
-    upsertItem(items, key, {
-      id: key,
-      group: "colors",
-      category,
-      type: "COLOR",
-      name: buildColorTokenName(value),
-      value,
-      description: rgbaLabel(value),
-      occurrences: 1,
-      sources: [trail.join(" > ")]
+  for (const field of ["fills", "strokes"] as const) {
+    if (!(field in node)) continue;
+    const paints = (node as SceneNode & { fills?: readonly Paint[] | symbol; strokes?: readonly Paint[] })[field];
+    if (!Array.isArray(paints)) continue;
+    const category = field === "strokes" ? "border/" + semanticContext(trail).role : inferColorCategory(node, trail);
+    paints.forEach((paint: Paint, paintIndex: number) => {
+      if (paint.type !== "SOLID" || paint.visible === false) return;
+      const value = rgbaFromPaint(paint);
+      const baseKey = "color:" + [value.r, value.g, value.b, value.a].join(":");
+      const key = namingMode === "semantic" ? category + ":" + semanticContext(trail).state + ":" + baseKey : baseKey;
+      upsertItem(items, key, { id: key, group: "colors", category, type: "COLOR",
+        name: suggestedName(namingMode, "COLOR", category, value, trail), primitiveName: primitiveName("COLOR", category, value),
+        bindings: [{ nodeId: node.id, field, paintIndex }], value, description: rgbaLabel(value), occurrences: 1, sources: [trail.join(" > ")] });
     });
-  });
+  }
 }
 
 function collectTextItems(node: TextNode, items: Map<string, RawItem>, trail: string[]) {
   const trimmedText = node.characters.trim();
   const textCategory = inferTextContentCategory(node, trimmedText, trail);
   if (trimmedText) {
-    const key = `text:${trimmedText}`;
+    const baseKey = `text:${trimmedText}`;
+    const key = namingMode === "semantic" ? `${suggestedName(namingMode, "STRING", textCategory, trimmedText, trail)}:${baseKey}` : baseKey;
     upsertItem(items, key, {
       id: key,
       group: "texts",
       category: textCategory,
       type: "STRING",
-      name: buildTextTokenName(textCategory, trimmedText, node.name),
+      name: suggestedName(namingMode, "STRING", textCategory, trimmedText, trail),
+      primitiveName: primitiveName("STRING", textCategory, trimmedText),
+      bindings: [{ nodeId: node.id, field: "characters" }],
       value: trimmedText,
       description: trimmedText,
       occurrences: 1,
@@ -548,13 +594,15 @@ function collectTextItems(node: TextNode, items: Map<string, RawItem>, trail: st
 
   if (typeof node.fontSize === "number") {
     const sz = round(node.fontSize);
-    const key = `scale:${sz}`;
+    const key = numericItemKey("typography/font-size", sz, trail);
     upsertItem(items, key, {
       id: key,
       group: "sizes",
       category: "typography/font-size",
       type: "FLOAT",
-      name: buildSizeTokenName("typography/font-size", sz),
+      name: suggestedName(namingMode, "FLOAT", "typography/font-size", sz, trail),
+      primitiveName: primitiveName("FLOAT", "typography/font-size", sz),
+      bindings: [{ nodeId: node.id, field: "fontSize" }],
       value: sz,
       description: `${sz}px`,
       occurrences: 1,
@@ -564,13 +612,15 @@ function collectTextItems(node: TextNode, items: Map<string, RawItem>, trail: st
 
   if (node.lineHeight !== figma.mixed && node.lineHeight.unit === "PIXELS") {
     const value = round(node.lineHeight.value);
-    const key = `scale:${value}`;
+    const key = numericItemKey("typography/line-height", value, trail);
     upsertItem(items, key, {
       id: key,
       group: "sizes",
       category: "typography/line-height",
       type: "FLOAT",
-      name: buildSizeTokenName("typography/line-height", value),
+      name: suggestedName(namingMode, "FLOAT", "typography/line-height", value, trail),
+      primitiveName: primitiveName("FLOAT", "typography/line-height", value),
+      bindings: [{ nodeId: node.id, field: "lineHeight" }],
       value,
       description: `${value}px`,
       occurrences: 1,
@@ -585,26 +635,28 @@ function collectSizeItems(node: SceneNode, items: Map<string, RawItem>, trail: s
   // Only collect width/height from semantically meaningful contexts — not generic wrappers
   const context = getSemanticContext(node, trail);
   const hasMeaningfulSizeContext =
-    context.includes("icon") ||
-    context.includes("button") ||
-    context.includes("avatar") ||
-    context.includes("image") ||
-    context.includes("card") ||
-    context.includes("badge") ||
-    context.includes("chip") ||
-    context.includes("tag") ||
-    context.includes("thumbnail");
+    hasSome(context, ["icon"]) ||
+    hasSome(context, ["button"]) ||
+    hasSome(context, ["avatar"]) ||
+    hasSome(context, ["image"]) ||
+    hasSome(context, ["card"]) ||
+    hasSome(context, ["badge"]) ||
+    hasSome(context, ["chip"]) ||
+    hasSome(context, ["tag"]) ||
+    hasSome(context, ["thumbnail"]);
 
   if (hasMeaningfulSizeContext && "width" in node) {
     const width = round(node.width);
-    const widthKey = `scale:${width}`;
     const category = inferSizeCategory("width", node, trail);
+    const widthKey = numericItemKey(category, width, trail);
     upsertItem(items, widthKey, {
       id: widthKey,
       group: "sizes",
       category,
       type: "FLOAT",
-      name: buildSizeTokenName(category, width),
+      name: suggestedName(namingMode, "FLOAT", category, width, trail),
+      primitiveName: primitiveName("FLOAT", category, width),
+      bindings: [{ nodeId: node.id, field: "width" }],
       value: width,
       description: `${width}px`,
       occurrences: 1,
@@ -614,14 +666,16 @@ function collectSizeItems(node: SceneNode, items: Map<string, RawItem>, trail: s
 
   if (hasMeaningfulSizeContext && "height" in node) {
     const height = round(node.height);
-    const heightKey = `scale:${height}`;
     const category = inferSizeCategory("height", node, trail);
+    const heightKey = numericItemKey(category, height, trail);
     upsertItem(items, heightKey, {
       id: heightKey,
       group: "sizes",
       category,
       type: "FLOAT",
-      name: buildSizeTokenName(category, height),
+      name: suggestedName(namingMode, "FLOAT", category, height, trail),
+      primitiveName: primitiveName("FLOAT", category, height),
+      bindings: [{ nodeId: node.id, field: "height" }],
       value: height,
       description: `${height}px`,
       occurrences: 1,
@@ -631,13 +685,15 @@ function collectSizeItems(node: SceneNode, items: Map<string, RawItem>, trail: s
 
   if ("cornerRadius" in node && typeof node.cornerRadius === "number" && node.cornerRadius > 0) {
     const radius = round(node.cornerRadius);
-    const radiusKey = `scale:${radius}`;
+    const radiusKey = numericItemKey("shape/radius", radius, trail);
     upsertItem(items, radiusKey, {
       id: radiusKey,
       group: "sizes",
       category: "shape/radius",
       type: "FLOAT",
-      name: buildSizeTokenName("shape/radius", radius),
+      name: suggestedName(namingMode, "FLOAT", "shape/radius", radius, trail),
+      primitiveName: primitiveName("FLOAT", "shape/radius", radius),
+      bindings: [{ nodeId: node.id, field: "cornerRadius" }],
       value: radius,
       description: `${radius}px`,
       occurrences: 1,
@@ -653,13 +709,15 @@ function collectAutoLayoutSpacing(node: SceneNode, items: Map<string, RawItem>, 
 
   if ("itemSpacing" in node && typeof node.itemSpacing === "number") {
     const gap = round(node.itemSpacing);
-    const key = `scale:${gap}`;            // unified key — same value = same token
+    const key = numericItemKey("layout/gap", gap, trail);
     upsertItem(items, key, {
       id: key,
       group: "sizes",
       category: "layout/gap",
       type: "FLOAT",
-      name: buildSizeTokenName("layout/gap", gap),
+      name: suggestedName(namingMode, "FLOAT", "layout/gap", gap, trail),
+      primitiveName: primitiveName("FLOAT", "layout/gap", gap),
+      bindings: [{ nodeId: node.id, field: "itemSpacing" }],
       value: gap,
       description: `${gap}px`,
       occurrences: 1,
@@ -680,13 +738,15 @@ function collectAutoLayoutSpacing(node: SceneNode, items: Map<string, RawItem>, 
     }
 
     const value = round(rawValue);
-    const key = `scale:${value}`;           // unified key — all floats merge by value
+    const key = numericItemKey("layout/padding", value, trail);
     upsertItem(items, key, {
       id: key,
       group: "sizes",
-      category: "layout/gap",              // use gap category so name = spacing/N
+      category: "layout/padding",
       type: "FLOAT",
-      name: buildSizeTokenName("layout/gap", value),
+      name: suggestedName(namingMode, "FLOAT", "layout/padding", value, trail),
+      primitiveName: primitiveName("FLOAT", "layout/padding", value),
+      bindings: [{ nodeId: node.id, field: `padding${_side[0].toUpperCase()}${_side.slice(1)}` }],
       value,
       description: `${value}px`,
       occurrences: 1,
@@ -718,30 +778,35 @@ function upsertItem(items: Map<string, RawItem>, key: string, incoming: RawItem)
   }
 
   existing.occurrences += 1;
+  existing.bindings.push(...incoming.bindings);
   const sourceSet = new Set([...existing.sources, ...incoming.sources]);
   existing.sources = [...sourceSet].slice(0, 8);
 }
 
 function inferColorCategory(node: SceneNode, trail: string[]): string {
-  const context = getSemanticContext(node, trail);
-  const role = inferRole(context);
+  const { role, component } = semanticContext(trail);
+  const roleSuffix = role === "neutral" ? "" : `/${role}`;
 
   if (node.type === "TEXT") {
-    return role === "neutral" ? "text/neutral" : `text/${role}`;
+    return `text${roleSuffix}`;
   }
-  if (context.includes("stroke") || context.includes("border") || context.includes("outline")) {
-    return role === "neutral" ? "border/neutral" : `border/${role}`;
+
+  const borderKeyword = ["stroke", "border", "outline"].find((k) => hasSome(node.name, [k]));
+  if (borderKeyword) {
+    return `border/${borderKeyword}${roleSuffix}`;
   }
-  if (context.includes("icon")) {
-    return role === "neutral" ? "icon/neutral" : `icon/${role}`;
+  if (component === "icon") {
+    return `icon${roleSuffix}`;
   }
-  if (context.includes("card") || context.includes("surface") || context.includes("panel") || context.includes("modal")) {
-    return role === "neutral" ? "surface/neutral" : `surface/${role}`;
+  const surfaceKeyword = ["card", "modal"].find(k => component === k);
+  if (surfaceKeyword) {
+    return `surface/${surfaceKeyword}${roleSuffix}`;
   }
-  if (context.includes("button") || context.includes("cta") || context.includes("tag") || context.includes("badge")) {
-    return role === "neutral" ? "action/neutral" : `action/${role}`;
+  const actionKeyword = ["button", "input", "tag", "badge", "chip"].find(k => component === k);
+  if (actionKeyword) {
+    return `action/${actionKeyword}${roleSuffix}`;
   }
-  return role === "neutral" ? "background/neutral" : `background/${role}`;
+  return `background${roleSuffix}`;
 }
 
 function inferTextContentCategory(node: TextNode, value: string, trail: string[]): string {
@@ -749,16 +814,16 @@ function inferTextContentCategory(node: TextNode, value: string, trail: string[]
   const text = `${context} ${value}`.toLowerCase();
   const role = inferRole(text);
 
-  if (text.includes("title") || text.includes("heading") || text.includes("hero")) {
+  if (hasSome(text, ["title"]) || hasSome(text, ["heading"]) || hasSome(text, ["hero"])) {
     return role === "neutral" ? "heading" : `heading/${role}`;
   }
-  if (text.includes("label") || text.includes("field")) {
+  if (hasSome(text, ["label"]) || hasSome(text, ["field"])) {
     return role === "neutral" ? "label" : `label/${role}`;
   }
-  if (text.includes("button") || text.includes("cta")) {
+  if (hasSome(text, ["button"]) || hasSome(text, ["cta"])) {
     return role === "neutral" ? "action" : `action/${role}`;
   }
-  if (value.length > 80 || text.includes("paragraph") || text.includes("description")) {
+  if (value.length > 80 || hasSome(text, ["paragraph"]) || hasSome(text, ["description"])) {
     return role === "neutral" ? "body" : `body/${role}`;
   }
   return role === "neutral" ? "content" : `content/${role}`;
@@ -767,16 +832,16 @@ function inferTextContentCategory(node: TextNode, value: string, trail: string[]
 function inferSizeCategory(axis: "width" | "height", node: SceneNode, trail: string[]): string {
   const context = getSemanticContext(node, trail);
 
-  if (context.includes("icon")) {
+  if (hasSome(context, ["icon"])) {
     return `icon/${axis}`;
   }
-  if (context.includes("button")) {
+  if (hasSome(context, ["button"])) {
     return `component/${axis}`;
   }
-  if (context.includes("avatar") || context.includes("image")) {
+  if (hasSome(context, ["avatar"]) || hasSome(context, ["image"])) {
     return `media/${axis}`;
   }
-  if (context.includes("card") || context.includes("container") || context.includes("frame")) {
+  if (hasSome(context, ["card"]) || hasSome(context, ["container"]) || hasSome(context, ["frame"])) {
     return `layout/${axis}`;
   }
   return `dimension/${axis}`;
@@ -786,32 +851,9 @@ function getSemanticContext(node: SceneNode, trail: string[]): string {
   return `${node.type} ${trail.join(" ")}`.toLowerCase();
 }
 
-// Variables use flat, category-only names.
-// Styles (buildColorStyleName) use full semantic paths — kept separate.
-
-// 4 top-level groups, no sub-groups, locale-aware names.
-// Same numeric value = same token regardless of category (spacing, radius, etc.)
-
-function varGroup(type: "color" | "scale" | "content"): string {
-  const map: Record<string, Record<string, string>> = {
-    "en":    { color: "palette",  scale: "scale",  content: "content"   },
-    "pt-BR": { color: "cores",    scale: "escala", content: "conteudo"  },
-    "es":    { color: "paleta",   scale: "escala", content: "contenido" },
-  };
-  return (map[currentLocale] ?? map["en"])[type];
-}
-
-function buildColorTokenName(value: RgbaValue): string {
-  return `${varGroup("color")}/${rgbaToPaletteName(value.r, value.g, value.b, value.a)}`;
-}
-
-function buildTextTokenName(_category: string, text: string, fallbackName: string): string {
-  const slug = slugify(text).slice(0, 32) || slugify(fallbackName).slice(0, 32) || "text";
-  return `${varGroup("content")}/${slug}`;
-}
-
-function buildSizeTokenName(_category: string, value: number): string {
-  return `${varGroup("scale")}/${normalizeNumber(round(value))}`;
+function numericItemKey(category: string, value: number, trail: string[]): string {
+  const base = primitiveName("FLOAT", category, value);
+  return namingMode === "semantic" ? suggestedName(namingMode, "FLOAT", category, value, trail) + ":" + round(value) : base;
 }
 
 /** Stable key for deduplicating variables by value across any collection. */
@@ -825,89 +867,66 @@ function varValueKey(type: string, value: unknown): string | null {
   return null;
 }
 
-async function createVariables(payload: CreatePayload) {
-  const includedItems = payload.items.filter((item) => item.include);
-  if (includedItems.length === 0) {
-    figma.notify(t("backend_no_items", currentLocale));
-    postFeedback("warning", t("backend_no_checked", currentLocale));
-    return;
-  }
+// ── Root/primitive variables (grid scale + color palette aliasing) ────────────
 
+async function getOrCreatePrimitivesCollection(): Promise<{ collection: VariableCollection; modeId: string }> {
+  const collection = await findOrCreateCollection("Primitives");
+  const modeId = ensureMode(collection, "Value");
+  return { collection, modeId };
+}
+
+async function prepareVariablePlan(payload: CreatePayload) {
+  const collections = await figma.variables.getLocalVariableCollectionsAsync();
+  const allVars = await figma.variables.getLocalVariablesAsync();
   const collectionName = payload.collectionName.trim() || "Selection Variables";
   const modeName = payload.modeName.trim() || "Base";
+  const target = collections.find(c => c.name === collectionName);
+  const modeId = target?.modes.find(m => m.name === modeName)?.modeId;
+  const primitives = collections.find(c => c.name === "Primitives");
+  const rootMode = primitives?.modes.find(m => m.name === "Value")?.modeId ?? primitives?.modes[0]?.modeId;
+  const snapshot = (collectionId: string | undefined, mode: string | undefined): VariableSnapshot[] => allVars.filter(v => v.variableCollectionId === collectionId).map(v => ({ id: v.id, name: v.name, type: v.resolvedType, value: mode ? v.valuesByMode[mode] : undefined }));
+  const plan = buildVariablePlan(payload.items, payload, snapshot(target?.id, modeId), snapshot(primitives?.id, rootMode));
+  return { plan, collectionName, modeName, allVars };
+}
+
+async function previewVariables(payload: CreatePayload & { requestId?: number }) {
+  const requestId = payload.requestId;
+  try {
+    const { plan } = await prepareVariablePlan(payload);
+    figma.ui.postMessage({ type: "creation-preview", entries: plan.map(entry => ({ name: entry.name, action: entry.action, primitive: entry.rootName })), requestId });
+  } catch (error) {
+    figma.ui.postMessage({ type: "creation-preview", error: formatPlanError(error, currentLocale), errorDetail: error instanceof PlanError ? error.detail() : undefined, requestId });
+  } finally {
+    if (typeof requestId === "number") figma.ui.postMessage({ type: "operation-complete", requestId, failures: [] });
+  }
+}
+
+/** Complete preflight before creating collections, modes or variables. */
+async function createVariables(payload: CreatePayload) {
+  const { plan, collectionName, modeName, allVars } = await prepareVariablePlan(payload);
+  if (!plan.length) { postFeedback("warning", t("backend_no_checked", currentLocale)); return; }
   const collection = await findOrCreateCollection(collectionName);
   const modeId = ensureMode(collection, modeName);
-
-  // Load all variables + collections once for both name and value lookups
-  const allCollections = await figma.variables.getLocalVariableCollectionsAsync();
-  const collFirstMode = new Map(allCollections.map((c) => [c.id, c.modes[0]?.modeId ?? ""]));
-
-  const allLocalVars = (await figma.variables.getLocalVariablesAsync())
-    .filter((v) => isSupportedVariableKind(v.resolvedType));
-
-  const fileVarsByName  = new Map<string, Variable>(); // key = TYPE:name
-  const fileVarsByValue = new Map<string, Variable>(); // key = color:r:g:b:a | float:N | str:S
-
-  for (const v of allLocalVars) {
-    const nameKey = buildVariableLookupKey(v.resolvedType, v.name);
-    if (!fileVarsByName.has(nameKey)) fileVarsByName.set(nameKey, v);
-
-    const firstMode = collFirstMode.get(v.variableCollectionId) ?? "";
-    if (!firstMode) continue;
-    const val = v.valuesByMode[firstMode];
-    const vk = varValueKey(v.resolvedType as string, val);
-    if (vk && !fileVarsByValue.has(vk)) fileVarsByValue.set(vk, v);
-  }
-
-  // usedKeys covers entire file — prevents name collisions across collections
-  const usedKeys = new Set<string>(fileVarsByName.keys());
+  const primitives = plan.some(entry => entry.rootName) ? await getOrCreatePrimitivesCollection() : null;
+  const rootsByName = new Map(allVars.filter(v => v.variableCollectionId === primitives?.collection.id).map(v => [v.name, v]));
+  const byName = new Map(allVars.filter(v => v.variableCollectionId === collection.id).map(v => [v.name, v]));
   const createdVariables = new Map<string, Variable>();
-
-  let created = 0;
-  let reused = 0;
-  for (const item of includedItems) {
-    // 1. Match by name (exact)
-    const nameKey = buildVariableLookupKey(item.type, item.name);
-    const byName = fileVarsByName.get(nameKey);
-    if (byName) {
-      createdVariables.set(item.id, byName);
-      if (byName.variableCollectionId === collection.id) {
-        if (item.type === "COLOR") byName.setValueForMode(modeId, item.value as RGBA);
-        else if (item.type === "STRING") byName.setValueForMode(modeId, item.value as string);
-        else byName.setValueForMode(modeId, Number(item.value));
-      }
-      reused += 1;
-      continue;
+  const includedItems = payload.items.filter(item => item.include);
+  const primitiveStats = { primitivesCreated: 0 };
+  let created = 0, reused = 0, updated = 0;
+  for (const entry of plan) {
+    let value = entry.value as VariableValue;
+    if (entry.rootName && primitives) {
+      let root = rootsByName.get(entry.rootName);
+      if (!root) { root = figma.variables.createVariable(entry.rootName, primitives.collection, entry.item.type); root.setValueForMode(primitives.modeId, value); rootsByName.set(entry.rootName, root); primitiveStats.primitivesCreated++; }
+      value = { type: "VARIABLE_ALIAS", id: root.id };
     }
-
-    // 2. Match by value (catches custom-named variables with same color/number)
-    const vk = varValueKey(item.type, item.value);
-    const byValue = vk ? fileVarsByValue.get(vk) : undefined;
-    if (byValue) {
-      createdVariables.set(item.id, byValue);
-      reused += 1;
-      continue;
-    }
-
-    // 3. Truly new — create in target collection
-    const safeName = ensureUniqueVariableName(item.name, item.type, item.id, usedKeys);
-    if (!safeName) continue;
-
-    const variable = figma.variables.createVariable(safeName, collection, item.type);
-    const variableKey = buildVariableLookupKey(item.type, safeName);
-    fileVarsByName.set(variableKey, variable);
-    usedKeys.add(variableKey);
-    created += 1;
-
-    createdVariables.set(item.id, variable);
-
-    if (item.type === "COLOR") {
-      variable.setValueForMode(modeId, item.value as RGBA);
-    } else if (item.type === "STRING") {
-      variable.setValueForMode(modeId, item.value as string);
-    } else {
-      variable.setValueForMode(modeId, Number(item.value));
-    }
+    let variable = byName.get(entry.name);
+    if (!variable) { variable = figma.variables.createVariable(entry.name, collection, entry.item.type); byName.set(entry.name, variable); created++; }
+    else if (entry.action === "update") updated++;
+    else reused++;
+    if (entry.action !== "reuse") variable.setValueForMode(modeId, value);
+    createdVariables.set(entry.item.id, variable);
   }
 
   let bound = 0;
@@ -918,17 +937,23 @@ async function createVariables(payload: CreatePayload) {
   const bindMessage = payload.bindToSelection
     ? t("backend_variables_bindings", currentLocale, { bound })
     : "";
-  figma.notify(t("backend_variables_created", currentLocale, { created, reused, collection: collectionName }) + bindMessage);
+  const primitivesMessage = primitiveStats.primitivesCreated > 0
+    ? t("backend_primitives_created", currentLocale, { count: primitiveStats.primitivesCreated, collection: "Primitives" })
+    : "";
+  figma.notify(t("backend_variables_created", currentLocale, { created, reused, collection: collectionName }) + bindMessage + primitivesMessage);
   postFeedback(
     "success",
-    t("backend_variables_created", currentLocale, { created, reused, collection: collectionName }) + bindMessage
+    t("backend_variables_created", currentLocale, { created, reused, collection: collectionName }) + bindMessage + primitivesMessage
   );
+  figma.ui.postMessage({ type: "creation-summary", created, reused, updated, applied: bound, primitivesCreated: primitiveStats.primitivesCreated });
   await postCollectionsData();
 }
 
 type StyleVariableLookup = {
   colorByValue: Map<string, Variable>;
+  colorByName: Map<string, Variable>;
   floatByValue: Map<string, Variable>;
+  floatByPurpose: Map<string, Variable>;
   stringByValue: Map<string, Variable>;
 };
 
@@ -956,10 +981,18 @@ async function getStyleVariableLookup(): Promise<StyleVariableLookup> {
 
   const lookup: StyleVariableLookup = {
     colorByValue: new Map(),
+    colorByName: new Map(),
     floatByValue: new Map(),
+    floatByPurpose: new Map(),
     stringByValue: new Map()
   };
 
+  const variablesById = new Map(variables.map(variable => [variable.id, variable]));
+  const modeFor = (variable: Variable) => {
+    if (variable.variableCollectionId === preferredCollection?.id) return preferredModeId;
+    const collection = collectionById.get(variable.variableCollectionId);
+    return collection?.name === "Primitives" ? collection.modes.find(mode => mode.name === "Value")?.modeId ?? collection.modes[0]?.modeId : collection?.modes[0]?.modeId;
+  };
   for (const variable of variables) {
     const collection = collectionById.get(variable.variableCollectionId);
     const modeId =
@@ -971,10 +1004,16 @@ async function getStyleVariableLookup(): Promise<StyleVariableLookup> {
       continue;
     }
 
-    const value = variable.valuesByMode[modeId];
-    if (variable.resolvedType === "COLOR" && isRgbaValue(value)) {
-      const key = rgbaKey(value);
-      if (!lookup.colorByValue.has(key)) {
+    let value: unknown;
+    try { value = resolveAliasValue(variable, variablesById, modeFor); }
+    catch (error) { recordFailure(variable.name, "alias", error); continue; }
+    if (value === undefined && typeof variable.valuesByMode[modeId] === "object") {
+      recordFailure(variable.name, "alias", "Alias target or mode is unavailable."); continue;
+    }
+    if (variable.resolvedType === "COLOR" && isRgbaValue(value as VariableValue)) {
+      const key = rgbaKey(value as RgbaValue);
+      lookup.colorByName.set(variable.name, variable);
+      if (!variable.name.startsWith("semantic/") && !lookup.colorByValue.has(key)) {
         lookup.colorByValue.set(key, variable);
       }
       continue;
@@ -982,7 +1021,9 @@ async function getStyleVariableLookup(): Promise<StyleVariableLookup> {
 
     if (variable.resolvedType === "FLOAT" && typeof value === "number") {
       const key = numberKey(value);
-      if (!lookup.floatByValue.has(key)) {
+      const purpose = ["typography/font-size", "typography/line-height", "typography/letter-spacing", "typography/paragraph-spacing", "spacing", "radius", "size"].find(p => variable.name.startsWith("primitive/" + p + "/") || variable.name.startsWith("semantic/" + p + "/"));
+      if (purpose && !lookup.floatByPurpose.has(purpose + ":" + key)) lookup.floatByPurpose.set(purpose + ":" + key, variable);
+      if (!purpose && !lookup.floatByValue.has(key)) {
         lookup.floatByValue.set(key, variable);
       }
       continue;
@@ -1032,13 +1073,13 @@ function getOrCreateStyleByName<T extends LocalStyle>(
 }
 
 function bindVariablesToTextStyle(style: TextStyle, candidate: TextStyleCandidate, lookup: StyleVariableLookup) {
-  const fontSizeVariable = lookup.floatByValue.get(numberKey(candidate.signature.fontSize));
+  const fontSizeVariable = lookup.floatByPurpose.get("typography/font-size:" + numberKey(candidate.signature.fontSize)) ?? lookup.floatByValue.get(numberKey(candidate.signature.fontSize));
   if (fontSizeVariable) {
     safeBindTextStyleVariable(style, "fontSize", fontSizeVariable);
   }
 
   if (candidate.signature.lineHeight.unit === "PIXELS" && typeof candidate.signature.lineHeight.value === "number") {
-    const lineHeightVariable = lookup.floatByValue.get(numberKey(candidate.signature.lineHeight.value));
+    const lineHeightVariable = lookup.floatByPurpose.get("typography/line-height:" + numberKey(candidate.signature.lineHeight.value)) ?? lookup.floatByValue.get(numberKey(candidate.signature.lineHeight.value));
     if (lineHeightVariable) {
       safeBindTextStyleVariable(style, "lineHeight", lineHeightVariable);
     }
@@ -1071,7 +1112,7 @@ function bindVariablesToTextStyle(style: TextStyle, candidate: TextStyleCandidat
 
 function buildPaintStylePaints(candidate: ColorStyleCandidate, lookup: StyleVariableLookup): Paint[] {
   const basePaint = solidPaintFromRgba(candidate.value);
-  const colorVariable = lookup.colorByValue.get(rgbaKey(candidate.value));
+  const colorVariable = lookup.colorByName.get("semantic/" + candidate.name) ?? lookup.colorByName.get("semantic/" + candidate.name + "/default") ?? lookup.colorByValue.get(rgbaKey(candidate.value));
   if (!colorVariable) {
     return [basePaint];
   }
@@ -1128,11 +1169,31 @@ function bindVariablesToEffect(effect: Effect, lookup: StyleVariableLookup): Eff
   return currentEffect;
 }
 
+let applicationFailures: Array<{ target: string; field: string; reason: string }> = [];
+function recordFailure(target: string, field: string, error: unknown) {
+  applicationFailures.push({ target, field, reason: error instanceof Error ? error.message : String(error) });
+}
+
+const fontLoads = new Map<string, Promise<void>>();
+function loadFont(font: FontName): Promise<void> {
+  const key = JSON.stringify(font);
+  let pending = fontLoads.get(key);
+  if (!pending) { pending = figma.loadFontAsync(font); fontLoads.set(key, pending); }
+  return pending;
+}
+
+function safeBindTextRange(node: TextNode, field: "fontSize" | "lineHeight", variable: Variable): boolean {
+  if (!node.characters.length) { recordFailure(node.name, field, "Text layer is empty."); return false; }
+  try { node.setRangeBoundVariable(0, node.characters.length, field, variable); return true; }
+  catch (error) { recordFailure(node.name, field, error); return false; }
+}
+
 function safeBind(node: SceneNode, field: VariableBindableNodeField, variable: Variable): boolean {
   try {
     node.setBoundVariable(field, variable);
     return true;
-  } catch {
+  } catch (error) {
+    recordFailure(node.name, field, error);
     return false;
   }
 }
@@ -1140,13 +1201,14 @@ function safeBind(node: SceneNode, field: VariableBindableNodeField, variable: V
 function safeBindTextStyleVariable(style: TextStyle, field: VariableBindableTextField, variable: Variable) {
   try {
     style.setBoundVariable(field, variable);
-  } catch {}
+  } catch (error) { recordFailure(style.name, field, error); }
 }
 
 function safeBindEffectVariable(effect: Effect, field: VariableBindableEffectField, variable: Variable): Effect {
   try {
     return figma.variables.setBoundVariableForEffect(effect, field, variable);
-  } catch {
+  } catch (error) {
+    recordFailure(effect.type, field, error);
     return effect;
   }
 }
@@ -1165,6 +1227,7 @@ function finalizeStyleCreation(
   applied: number,
   applyToSelection: boolean,
 ) {
+  figma.ui.postMessage({ type: "creation-summary", created, reused: 0, updated: reused, applied });
   const label = t(labelKey, currentLocale);
   let message: string;
   if (!applyToSelection) {
@@ -1179,7 +1242,7 @@ function finalizeStyleCreation(
 }
 
 async function createTextStyles(payload: CreateTextStylesPayload) {
-  const candidates = collectTextStyleCandidates();
+  const candidates = selectReviewedCandidates(collectTextStyleCandidates(), payload.styles);
   const renamedStyles = getRenamedStyleMap(payload.styles);
   if (candidates.length === 0) {
     warnNoStyleCandidates("label_typography_styles");
@@ -1193,7 +1256,7 @@ async function createTextStyles(payload: CreateTextStylesPayload) {
   let reused = 0;
 
   for (const candidate of candidates) {
-    await figma.loadFontAsync(candidate.signature.fontName);
+    await loadFont(candidate.signature.fontName);
     const styleName = renamedStyles.get(candidate.key)?.trim() || candidate.name;
     const result = getOrCreateStyleByName(existingStyles, styleName, () => figma.createTextStyle());
     const style = result.style;
@@ -1215,16 +1278,11 @@ async function createTextStyles(payload: CreateTextStylesPayload) {
   }
 
   finalizeStyleCreation("label_text_styles", created, reused, applied, payload.applyToSelection);
-  postTextStylesResult(candidates, {
-    textNodesFound: candidates.reduce((acc, candidate) => acc + new Set(candidate.ranges.map((range) => range.nodeId)).size, 0),
-    styledSegmentsRead: candidates.reduce((acc, candidate) => acc + candidate.ranges.length, 0),
-    styleCandidatesGenerated: candidates.length
-  });
-  postScanResult(true);
+
 }
 
 async function createColorStyles(payload: CreateColorStylesPayload) {
-  const candidates = collectColorStyleCandidatesFromNodes(figma.currentPage.selection.filter(isAllowedSelectionNode));
+  const candidates = selectReviewedCandidates(collectColorStyleCandidatesFromNodes(currentSelection().filter(isAllowedSelectionNode)), payload.styles);
   const renamedStyles = getRenamedStyleMap(payload.styles);
   if (candidates.length === 0) {
     warnNoStyleCandidates("label_color_styles");
@@ -1258,12 +1316,11 @@ async function createColorStyles(payload: CreateColorStylesPayload) {
   }
 
   finalizeStyleCreation("label_color_styles", created, reused, applied, payload.applyToSelection);
-  postColorStylesResult(candidates);
-  postScanResult(true);
+
 }
 
 async function createEffectStyles(payload: CreateEffectStylesPayload) {
-  const candidates = collectEffectStyleCandidatesFromNodes(figma.currentPage.selection.filter(isAllowedSelectionNode));
+  const candidates = selectReviewedCandidates(collectEffectStyleCandidatesFromNodes(currentSelection().filter(isAllowedSelectionNode)), payload.styles);
   const renamedStyles = getRenamedStyleMap(payload.styles);
   if (candidates.length === 0) {
     warnNoStyleCandidates("label_effect_styles");
@@ -1297,38 +1354,47 @@ async function createEffectStyles(payload: CreateEffectStylesPayload) {
   }
 
   finalizeStyleCreation("label_effect_styles", created, reused, applied, payload.applyToSelection);
-  postEffectStylesResult(candidates);
-  postScanResult(true);
+
 }
 
 function bindVariablesToSelection(items: VariableDraft[], variableMap: Map<string, Variable>): number {
-  const itemById = new Map(items.map((item) => [item.id, item]));
-  const colorByRgbaKey = new Map(
-    items
-      .filter((item) => item.type === "COLOR")
-      .map((item) => {
-        const v = item.value as RgbaValue;
-        return [rgbaKey(v), item] as const;
-      })
-  );
-
-  let boundCount = 0;
-  for (const node of figma.currentPage.selection) {
-    boundCount += bindVariablesInNode(node, itemById, colorByRgbaKey, variableMap);
+  const nodes = new Map(flattenSelection(currentSelection()).map(entry => [entry.node.id, entry.node]));
+  let applied = 0;
+  for (const item of items) {
+    const variable = variableMap.get(item.id);
+    if (!variable) continue;
+    for (const binding of item.bindings ?? []) {
+      const node = nodes.get(binding.nodeId);
+      if (!node) { recordFailure(binding.nodeId, binding.field, "Layer is no longer in the selection."); continue; }
+      if ((binding.field === "fills" || binding.field === "strokes") && binding.field in node) {
+        const field = binding.field as "fills" | "strokes";
+        const currentPaints = (node as SceneNode & { fills: Paint[]; strokes: Paint[] })[field];
+        if (!Array.isArray(currentPaints)) { recordFailure(node.name, field, "Paints are mixed or unavailable."); continue; }
+        const paints = [...currentPaints]; const index = binding.paintIndex ?? 0;
+        const paint = paints[index];
+        if (paint?.type !== "SOLID") { recordFailure(node.name, field, "Source paint changed."); continue; }
+        try { paints[index] = figma.variables.setBoundVariableForPaint(paint, "color", variable); (node as SceneNode & { fills: Paint[]; strokes: Paint[] })[field] = paints; applied++; }
+        catch (error) { recordFailure(node.name, field, error); }
+      } else if ((binding.field === "fontSize" || binding.field === "lineHeight") && node.type === "TEXT") {
+        if (safeBindTextRange(node, binding.field, variable)) applied++;
+      } else if (binding.field === "cornerRadius" && hasUniformCornerRadius(node)) {
+        for (const field of ["topLeftRadius", "topRightRadius", "bottomLeftRadius", "bottomRightRadius"] as const) if (safeBind(node, field, variable)) applied++;
+      } else if (safeBind(node, binding.field as VariableBindableNodeField, variable)) applied++;
+    }
   }
-  return boundCount;
+  return applied;
 }
 
 function collectTextStyleCandidates(): TextStyleCandidate[] {
-  const validSelection = figma.currentPage.selection.filter(isAllowedSelectionNode);
+  const validSelection = currentSelection().filter(isAllowedSelectionNode);
   return collectTextStyleCandidatesFromNodes(validSelection).candidates;
 }
 
-function collectColorStyleCandidatesFromNodes(validSelection: Array<GroupNode | FrameNode | SectionNode>): ColorStyleCandidate[] {
+function collectColorStyleCandidatesFromNodes(validSelection: Array<GroupNode | FrameNode | SectionNode>, entries = flattenSelection(validSelection)): ColorStyleCandidate[] {
   const candidates = new Map<string, ColorStyleCandidate>();
 
-  for (const node of validSelection) {
-    visitColorNodes(node, [node.name], (currentNode, trail) => {
+  for (const { node, trail } of entries) {
+    ((currentNode: SceneNode, trail: string[]) => {
       if (!("fills" in currentNode) || !Array.isArray(currentNode.fills)) {
         return;
       }
@@ -1357,7 +1423,7 @@ function collectColorStyleCandidatesFromNodes(validSelection: Array<GroupNode | 
           nodeIds: [currentNode.id]
         });
       }
-    });
+    })(node, trail);
   }
 
   return disambiguateNames([...candidates.values()].sort((a, b) => {
@@ -1368,11 +1434,11 @@ function collectColorStyleCandidatesFromNodes(validSelection: Array<GroupNode | 
   }));
 }
 
-function collectEffectStyleCandidatesFromNodes(validSelection: Array<GroupNode | FrameNode | SectionNode>): EffectStyleCandidate[] {
+function collectEffectStyleCandidatesFromNodes(validSelection: Array<GroupNode | FrameNode | SectionNode>, entries = flattenSelection(validSelection)): EffectStyleCandidate[] {
   const candidates = new Map<string, EffectStyleCandidate>();
 
-  for (const node of validSelection) {
-    visitColorNodes(node, [node.name], (currentNode, trail) => {
+  for (const { node, trail } of entries) {
+    ((currentNode, trail) => {
       if (!("effects" in currentNode) || !Array.isArray(currentNode.effects) || currentNode.effects.length === 0) {
         return;
       }
@@ -1399,7 +1465,7 @@ function collectEffectStyleCandidatesFromNodes(validSelection: Array<GroupNode |
         occurrences: 1,
         nodeIds: [currentNode.id]
       });
-    });
+    })(node, trail);
   }
 
   return disambiguateNames([...candidates.values()].sort((a, b) => {
@@ -1410,25 +1476,16 @@ function collectEffectStyleCandidatesFromNodes(validSelection: Array<GroupNode |
   }));
 }
 
-function visitColorNodes(node: SceneNode, trail: string[], callback: (node: SceneNode, trail: string[]) => void) {
-  callback(node, trail);
-
-  if ("children" in node) {
-    for (const child of node.children) {
-      visitColorNodes(child, [...trail, child.name], callback);
-    }
-  }
-}
-
-function collectTextStyleCandidatesFromNodes(validSelection: Array<GroupNode | FrameNode | SectionNode>): {
+function collectTextStyleCandidatesFromNodes(validSelection: Array<GroupNode | FrameNode | SectionNode>, entries = flattenSelection(validSelection)): {
   candidates: TextStyleCandidate[];
   diagnostics: TextStyleDiagnostics;
 } {
   const candidates = new Map<string, TextStyleCandidate>();
   const diagnostics = emptyTextStyleDiagnostics();
 
-  for (const node of validSelection) {
-    visitTextNodes(node, [node.name], (textNode, trail) => {
+  for (const { node, trail } of entries) {
+    if (node.type !== "TEXT") continue;
+    ((textNode: TextNode, trail: string[]) => {
       diagnostics.textNodesFound += 1;
       const segments = getTextStyleSegments(textNode);
       diagnostics.styledSegmentsRead += segments.length;
@@ -1459,7 +1516,7 @@ function collectTextStyleCandidatesFromNodes(validSelection: Array<GroupNode | F
           ]
         });
       }
-    });
+    })(node, trail);
   }
 
   const sortedCandidates = disambiguateNames([...candidates.values()]
@@ -1474,18 +1531,6 @@ function collectTextStyleCandidatesFromNodes(validSelection: Array<GroupNode | F
     candidates: sortedCandidates,
     diagnostics
   };
-}
-
-function visitTextNodes(node: SceneNode, trail: string[], callback: (node: TextNode, trail: string[]) => void) {
-  if (node.type === "TEXT") {
-    callback(node, trail);
-  }
-
-  if ("children" in node) {
-    for (const child of node.children) {
-      visitTextNodes(child, [...trail, child.name], callback);
-    }
-  }
 }
 
 function getTextStyleSegments(node: TextNode): Array<{ signature: TextStyleSignature; start: number; end: number }> {
@@ -1609,7 +1654,7 @@ function buildTextStyleName(node: TextNode, trail: string[], signature: TextStyl
 
 function buildColorStyleName(category: string, trail: string[]): string {
   const state = inferState(trail.join(" ").toLowerCase());
-  return `color/${category}/${state}`;
+  return state === "default" ? `color/${category}` : `color/${category}/${state}`;
 }
 
 function buildEffectStyleName(category: string, effects: Effect[]) {
@@ -1623,13 +1668,13 @@ function buildEffectStyleKey(effects: Effect[]) {
 
 function inferEffectCategory(node: SceneNode, trail: string[]) {
   const context = getSemanticContext(node, trail);
-  if (context.includes("button") || context.includes("cta")) {
+  if (hasSome(context, ["button"]) || hasSome(context, ["cta"])) {
     return "action";
   }
-  if (context.includes("card") || context.includes("modal") || context.includes("panel")) {
+  if (hasSome(context, ["card"]) || hasSome(context, ["modal"]) || hasSome(context, ["panel"])) {
     return "surface";
   }
-  if (context.includes("image") || context.includes("media")) {
+  if (hasSome(context, ["image"]) || hasSome(context, ["media"])) {
     return "media";
   }
   return "layer";
@@ -1638,16 +1683,16 @@ function inferEffectCategory(node: SceneNode, trail: string[]) {
 function inferTextStyleCategory(node: TextNode, trail: string[]) {
   const context = getSemanticContext(node, trail);
   const text = `${context} ${node.characters}`.toLowerCase();
-  if (text.includes("hero") || text.includes("heading") || text.includes("title")) {
+  if (hasSome(text, ["hero"]) || hasSome(text, ["heading"]) || hasSome(text, ["title"])) {
     return "heading";
   }
-  if (text.includes("label") || text.includes("field")) {
+  if (hasSome(text, ["label"]) || hasSome(text, ["field"])) {
     return "label";
   }
-  if (text.includes("button") || text.includes("cta")) {
+  if (hasSome(text, ["button"]) || hasSome(text, ["cta"])) {
     return "action";
   }
-  if (node.characters.trim().length > 80 || text.includes("description") || text.includes("paragraph")) {
+  if (node.characters.trim().length > 80 || hasSome(text, ["description"]) || hasSome(text, ["paragraph"])) {
     return "body";
   }
   return "content";
@@ -1715,7 +1760,7 @@ async function applyTextStylesToSelection(candidates: TextStyleCandidate[], styl
     }
   }
 
-  for (const node of figma.currentPage.selection.filter(isAllowedSelectionNode)) {
+  for (const node of currentSelection().filter(isAllowedSelectionNode)) {
     applied += await applyTextStylesInNode(node, candidateRanges, styleMap);
   }
 
@@ -1733,7 +1778,7 @@ async function applyEffectStylesToSelection(candidates: EffectStyleCandidate[], 
   }
 
   let applied = 0;
-  for (const node of figma.currentPage.selection.filter(isAllowedSelectionNode)) {
+  for (const node of currentSelection().filter(isAllowedSelectionNode)) {
     applied += await applyEffectStylesInNode(node, candidateByNodeId, styleMap);
   }
   return applied;
@@ -1748,8 +1793,8 @@ async function applyEffectStylesInNode(
   const candidate = candidateByNodeId.get(node.id);
   const style = candidate ? styleMap.get(candidate.key) : null;
   if (style && "effectStyleId" in node && "effects" in node && Array.isArray(node.effects) && node.effects.length > 0) {
-    await (node as SceneNode & { setEffectStyleIdAsync(id: string): Promise<void> }).setEffectStyleIdAsync(style.id);
-    applied += 1;
+    try { await (node as SceneNode & { setEffectStyleIdAsync(id: string): Promise<void> }).setEffectStyleIdAsync(style.id); applied += 1; }
+    catch (error) { recordFailure(node.name, "effectStyleId", error); }
   }
 
   if ("children" in node) {
@@ -1772,7 +1817,7 @@ async function applyColorStylesToSelection(candidates: ColorStyleCandidate[], st
   }
 
   let applied = 0;
-  for (const node of figma.currentPage.selection.filter(isAllowedSelectionNode)) {
+  for (const node of currentSelection().filter(isAllowedSelectionNode)) {
     applied += await applyColorStylesInNode(node, candidateByNodeId, styleMap);
   }
   return applied;
@@ -1788,8 +1833,8 @@ async function applyColorStylesInNode(
   const candidate = candidateByNodeId.get(node.id);
   const style = candidate ? styleMap.get(candidate.key) : null;
   if (style && "fillStyleId" in node && "fills" in node && Array.isArray(node.fills) && node.fills.length > 0) {
-    await (node as SceneNode & { setFillStyleIdAsync(id: string): Promise<void> }).setFillStyleIdAsync(style.id);
-    applied += 1;
+    try { await (node as SceneNode & { setFillStyleIdAsync(id: string): Promise<void> }).setFillStyleIdAsync(style.id); applied += 1; }
+    catch (error) { recordFailure(node.name, "fillStyleId", error); }
   }
 
   if ("children" in node) {
@@ -1816,9 +1861,8 @@ async function applyTextStylesInNode(
         continue;
       }
 
-      await figma.loadFontAsync(style.fontName);
-      await node.setRangeTextStyleIdAsync(range.start, range.end, style.id);
-      applied += 1;
+      try { await loadFont(style.fontName); await node.setRangeTextStyleIdAsync(range.start, range.end, style.id); applied += 1; }
+      catch (error) { recordFailure(node.name, "textStyleId", error); }
     }
   }
 
@@ -1826,140 +1870,6 @@ async function applyTextStylesInNode(
     for (const child of node.children) {
       applied += await applyTextStylesInNode(child, candidateRanges, styleMap);
     }
-  }
-
-  return applied;
-}
-
-function bindVariablesInNode(
-  node: SceneNode,
-  itemById: Map<string, VariableDraft>,
-  colorByRgbaKey: Map<string, VariableDraft>,
-  variableMap: Map<string, Variable>
-): number {
-  let applied = 0;
-
-  if ("fills" in node && Array.isArray(node.fills)) {
-    const updatedFills = [...node.fills];
-    let fillsChanged = false;
-
-    updatedFills.forEach((paint, index) => {
-      if (paint.type !== "SOLID" || paint.visible === false) {
-        return;
-      }
-
-      const match = colorByRgbaKey.get(rgbaKey(rgbaFromPaint(paint)));
-      const variable = match ? variableMap.get(match.id) : null;
-      if (!variable) {
-        return;
-      }
-
-      updatedFills[index] = figma.variables.setBoundVariableForPaint(paint, "color", variable);
-      fillsChanged = true;
-      applied += 1;
-    });
-
-    if (fillsChanged) {
-      node.fills = updatedFills;
-    }
-  }
-
-  if ("width" in node) {
-    const match = itemById.get(`width:${round(node.width)}`);
-    const variable = match ? variableMap.get(match.id) : null;
-    if (variable && safeBind(node, "width", variable)) applied += 1;
-  }
-
-  if ("height" in node) {
-    const match = itemById.get(`height:${round(node.height)}`);
-    const variable = match ? variableMap.get(match.id) : null;
-    if (variable && safeBind(node, "height", variable)) applied += 1;
-  }
-
-  if ("layoutMode" in node && node.layoutMode !== "NONE") {
-    applied += bindAutoLayoutVariables(node, itemById, variableMap);
-  }
-
-  if ("cornerRadius" in node && typeof node.cornerRadius === "number" && node.cornerRadius > 0) {
-    const radius = round(node.cornerRadius);
-    const match = itemById.get(`radius:${radius}`);
-    const variable = match ? variableMap.get(match.id) : null;
-    if (variable && hasUniformCornerRadius(node)) {
-      if (safeBind(node, "topLeftRadius", variable)) applied += 1;
-      if (safeBind(node, "topRightRadius", variable)) applied += 1;
-      if (safeBind(node, "bottomLeftRadius", variable)) applied += 1;
-      if (safeBind(node, "bottomRightRadius", variable)) applied += 1;
-    }
-  }
-
-  if (node.type === "TEXT") {
-    applied += bindTextVariables(node, itemById, variableMap);
-  }
-
-  if ("children" in node) {
-    for (const child of node.children) {
-      applied += bindVariablesInNode(child, itemById, colorByRgbaKey, variableMap);
-    }
-  }
-
-  return applied;
-}
-
-function bindTextVariables(node: TextNode, itemById: Map<string, VariableDraft>, variableMap: Map<string, Variable>): number {
-  let applied = 0;
-  const characters = node.characters.trim();
-  if (characters) {
-    const match = itemById.get(`text:${characters}`);
-    const variable = match ? variableMap.get(match.id) : null;
-    if (variable && safeBind(node, "characters", variable)) applied += 1;
-  }
-
-  if (typeof node.fontSize === "number") {
-    const fontSize = round(node.fontSize);
-    const match = itemById.get(`font-size:${fontSize}`);
-    const variable = match ? variableMap.get(match.id) : null;
-    if (variable && safeBind(node, "fontSize", variable)) applied += 1;
-  }
-
-  if (node.lineHeight !== figma.mixed && node.lineHeight.unit === "PIXELS") {
-    const value = round(node.lineHeight.value);
-    const match = itemById.get(`line-height:${value}`);
-    const variable = match ? variableMap.get(match.id) : null;
-    if (variable && safeBind(node, "lineHeight", variable)) applied += 1;
-  }
-
-  return applied;
-}
-
-function bindAutoLayoutVariables(
-  node: SceneNode & AutoLayoutMixin,
-  itemById: Map<string, VariableDraft>,
-  variableMap: Map<string, Variable>,
-): number {
-  let applied = 0;
-
-  if (typeof node.itemSpacing === "number") {
-    const spacing = round(node.itemSpacing);
-    const match = itemById.get(`gap:${spacing}`);
-    const variable = match ? variableMap.get(match.id) : null;
-    if (variable && safeBind(node, "itemSpacing", variable)) applied += 1;
-  }
-
-  const bindings: Array<[VariableBindableNodeField, number, string]> = [
-    ["paddingTop", node.paddingTop, "padding-top"],
-    ["paddingRight", node.paddingRight, "padding-right"],
-    ["paddingBottom", node.paddingBottom, "padding-bottom"],
-    ["paddingLeft", node.paddingLeft, "padding-left"],
-  ];
-
-  for (const [field, rawValue, prefix] of bindings) {
-    if (typeof rawValue !== "number" || rawValue <= 0) {
-      continue;
-    }
-    const value = round(rawValue);
-    const match = itemById.get(`${prefix}:${value}`);
-    const variable = match ? variableMap.get(match.id) : null;
-    if (variable && safeBind(node, field, variable)) applied += 1;
   }
 
   return applied;
@@ -2011,29 +1921,12 @@ async function postCollectionsData() {
   figma.ui.postMessage(payload);
 }
 
-function postColorStylesResult(candidates: ColorStyleCandidate[]) {
-  const payload: ColorStylesResultPayload = {
-    type: "color-styles-result",
-    colorStyles: serializeColorStyles(candidates)
-  };
-  figma.ui.postMessage(payload);
-}
-
-function postEffectStylesResult(candidates: EffectStyleCandidate[]) {
-  const payload: EffectStylesResultPayload = {
-    type: "effect-styles-result",
-    effectStyles: serializeEffectStyles(candidates)
-  };
-  figma.ui.postMessage(payload);
-}
-
-function postTextStylesResult(candidates: TextStyleCandidate[], textStyleDiagnostics: TextStyleDiagnostics) {
-  const payload: TextStylesResultPayload = {
-    type: "text-styles-result",
-    textStyles: serializeTextStyles(candidates),
-    textStyleDiagnostics
-  };
-  figma.ui.postMessage(payload);
+async function loadStartupData() {
+  const prefs = await figma.clientStorage.getAsync("ui-prefs");
+  autoScanSelection = Boolean(prefs && prefs.autoScanSelection);
+  figma.ui.postMessage({ type: "prefs-loaded", prefs: prefs ?? {} });
+  // Collections populate a destination selector; failures cannot disable scan.
+  await postCollectionsData();
 }
 
 function emptyTextStyleDiagnostics(): TextStyleDiagnostics {
@@ -2207,16 +2100,28 @@ function hasUniformCornerRadius(node: SceneNode): node is SceneNode & CornerMixi
 const DS_W  = 1440;
 const DS_P  = 48;
 const DS_CW = DS_W - DS_P * 2; // 1344
+const guideMissingFonts = new Set<string>();
 
 async function generateDesignSystem(payload: GenerateDesignSystemPayload) {
-  await figma.loadFontAsync({ family: "Inter", style: "Regular" });
-  await figma.loadFontAsync({ family: "Inter", style: "Medium" });
-  await figma.loadFontAsync({ family: "Inter", style: "Bold" });
+  if (payload.locale) currentLocale = payload.locale;
+  const frames: FrameNode[] = [];
+  guideMissingFonts.clear();
+  const progress = async (section: string) => {
+    figma.ui.postMessage({ type: "guide-progress", requestId: activeRequestId, message: section });
+    postFeedback("info", section);
+    // Give the UI a chance to paint before creating the next section.
+    await new Promise<void>(resolve => setTimeout(resolve, 0));
+  };
+  let failed = false;
+  try {
+  await progress(guideText("fonts", currentLocale));
+  await loadFont({ family: "Inter", style: "Regular" });
+  await loadFont({ family: "Inter", style: "Medium" });
+  await loadFont({ family: "Inter", style: "Bold" });
 
   const cx = Math.round(figma.viewport.center.x - DS_W / 2);
   let cy = Math.round(figma.viewport.center.y - 300);
   const GAP = 40;
-  const frames: FrameNode[] = [];
 
   const place = (f: FrameNode) => {
     f.x = cx; f.y = cy;
@@ -2231,28 +2136,43 @@ async function generateDesignSystem(payload: GenerateDesignSystemPayload) {
   const hasSpacing = payload.sizeItems.some(s => s.category.startsWith("layout/"));
   const hasFx      = payload.effectStyles.length > 0;
 
-  if (hasColors)                    place(await dsBuildColors(payload));
-  if (hasType)                      place(await dsBuildTypography(payload));
-  if (hasRadius || hasSpacing || hasFx) place(dsBuildScaleAndEffects(payload));
+  if (hasColors) {
+    await progress(guideText("generating", currentLocale, { section: guideText("colors", currentLocale) }));
+    place(await dsBuildColors(payload));
+  }
+  if (hasType) {
+    await progress(guideText("generating", currentLocale, { section: guideText("typography", currentLocale) }));
+    place(await dsBuildTypography(payload));
+  }
+  if (hasRadius || hasSpacing || hasFx) {
+    await progress(guideText("generating", currentLocale, { section: guideText("scalesEffects", currentLocale) }));
+    place(dsBuildScaleAndEffects(payload));
+  }
 
-  figma.viewport.scrollAndZoomIntoView(frames);
+  if (frames.length) figma.viewport.scrollAndZoomIntoView(frames);
   figma.notify(t("backend_design_system_generated", currentLocale));
   postFeedback("success", t("backend_design_system_generated", currentLocale));
+  } catch (error) {
+    failed = true;
+    throw error;
+  } finally {
+    figma.ui.postMessage({ type: "guide-summary", requestId: activeRequestId, count: frames.length, failed, missingFonts: [...guideMissingFonts] });
+  }
 }
 
 // ── Colors frame ──────────────────────────────────────────────────────────────
 
 async function dsBuildColors(payload: GenerateDesignSystemPayload): Promise<FrameNode> {
-  const frame = dsSectionFrame("Colors");
-  dsSectionHeader(frame, "PALETA & TOKENS", "Cores");
+  const frame = dsSectionFrame(guideText("colors", currentLocale));
+  dsSectionHeader(frame, guideText("paletteTokens", currentLocale), guideText("colors", currentLocale));
 
   const all = [
-    ...payload.colorItems.map(c => ({ name: c.name, value: c.value })),
-    ...payload.colorStyles.map(c => ({ name: c.name, value: c.value }))
+    ...payload.colorItems.map(c => ({ name: c.name, value: c.value, primitiveName: c.primitiveName })),
+    ...payload.colorStyles.map(c => ({ name: c.name, value: c.value, primitiveName: undefined }))
   ];
 
   if (all.length > 0) {
-    frame.appendChild(dsSubLabel("Paleta"));
+    frame.appendChild(dsSubLabel(guideText("palette", currentLocale)));
 
     // Wrapping swatch grid — FIXED primary width so wrap actually works
     const grid = figma.createFrame();
@@ -2268,19 +2188,21 @@ async function dsBuildColors(payload: GenerateDesignSystemPayload): Promise<Fram
 
     for (const item of all) {
       const card = dsVStack(item.name, 6);
+      card.counterAxisSizingMode = "FIXED"; card.resize(240, 100);
       const rect = figma.createRectangle();
       rect.resize(160, 96);
       rect.cornerRadius = 8;
       rect.fills = [{ type: "SOLID", color: { r: item.value.r, g: item.value.g, b: item.value.b }, opacity: item.value.a }];
       rect.strokes = [{ type: "SOLID", color: { r: 0, g: 0, b: 0 }, opacity: 0.07 }];
       rect.strokeWeight = 1;
-      const lbl = dsT(item.name.split("/").pop() || item.name, 10, "Medium", DS_DARK);
-      lbl.textAutoResize = "WIDTH_AND_HEIGHT";
+      const lbl = dsT(item.name, 12, "Medium", DS_DARK);
+      dsWrap(lbl, 240);
       const hex = dsHex(item.value);
       const hexLbl = dsT(hex, 9, "Regular", DS_MUTED);
-      hexLbl.textAutoResize = "WIDTH_AND_HEIGHT";
+      dsWrap(hexLbl, 240);
       card.appendChild(rect);
       card.appendChild(lbl);
+      if (item.primitiveName) card.appendChild(dsWrap(dsT("→ " + item.primitiveName, 12, "Regular", DS_MUTED), 240));
       card.appendChild(hexLbl);
       grid.appendChild(card);
     }
@@ -2288,13 +2210,13 @@ async function dsBuildColors(payload: GenerateDesignSystemPayload): Promise<Fram
   }
 
   if (payload.colorItems.length > 0) {
-    frame.appendChild(dsSubLabel("Tokens"));
+    frame.appendChild(dsSubLabel(guideText("tokens", currentLocale)));
 
     // Header
     const header = dsTableRow(true);
-    dsAddCell(header, dsT("TOKEN", 9, "Medium", DS_MUTED), 320, true);
-    dsAddCell(header, dsT("VALOR", 9, "Medium", DS_MUTED), 180, false);
-    dsAddCell(header, dsT("CATEGORIA", 9, "Medium", DS_MUTED), 0, true);
+    dsAddCell(header, dsT(guideText("token", currentLocale), 9, "Medium", DS_MUTED), 320, false);
+    dsAddCell(header, dsT(guideText("value", currentLocale), 9, "Medium", DS_MUTED), 180, false);
+    dsAddCell(header, dsT(guideText("reference", currentLocale), 9, "Medium", DS_MUTED), 0, true);
     frame.appendChild(header);
 
     payload.colorItems.forEach((item, i) => {
@@ -2308,7 +2230,7 @@ async function dsBuildColors(payload: GenerateDesignSystemPayload): Promise<Fram
       valRow.appendChild(swatch);
       valRow.appendChild(dsT(dsHex(item.value), 10, "Regular", DS_DARK));
 
-      const cat = item.name.split("/")[0] || "—";
+      const cat = item.primitiveName ? "→ " + item.primitiveName : item.name.split("/").slice(0, 2).join("/");
 
       const row = dsTableRow(false, i % 2 === 1);
       dsAddCell(row, dsT(item.name, 10, "Regular", DS_DARK), 320, false);
@@ -2324,8 +2246,8 @@ async function dsBuildColors(payload: GenerateDesignSystemPayload): Promise<Fram
 // ── Typography frame ──────────────────────────────────────────────────────────
 
 async function dsBuildTypography(payload: GenerateDesignSystemPayload): Promise<FrameNode> {
-  const frame = dsSectionFrame("Typography");
-  dsSectionHeader(frame, "FONTES & ESCALA", "Tipografia");
+  const frame = dsSectionFrame(guideText("typography", currentLocale));
+  dsSectionHeader(frame, guideText("fontsScale", currentLocale), guideText("typography", currentLocale));
 
   // Unique families
   const families = new Map<string, FontName>();
@@ -2336,7 +2258,7 @@ async function dsBuildTypography(payload: GenerateDesignSystemPayload): Promise<
   }
 
   if (families.size > 0) {
-    frame.appendChild(dsSubLabel("Famílias tipográficas"));
+    frame.appendChild(dsSubLabel(guideText("families", currentLocale)));
 
     // 2-col grid of font cards
     const famGrid = figma.createFrame();
@@ -2354,7 +2276,7 @@ async function dsBuildTypography(payload: GenerateDesignSystemPayload): Promise<
 
     for (const fn of families.values()) {
       let loaded = true;
-      try { await figma.loadFontAsync(fn); } catch { loaded = false; }
+      try { await loadFont(fn); } catch { loaded = false; guideMissingFonts.add(`${fn.family} / ${fn.style}`); }
 
       const card = dsVStack(fn.family, 10);
       card.paddingTop = card.paddingBottom = card.paddingLeft = card.paddingRight = 24;
@@ -2372,10 +2294,10 @@ async function dsBuildTypography(payload: GenerateDesignSystemPayload): Promise<
         big.fontSize = 36;
         big.characters = fn.family;
         big.fills = [{ type: "SOLID", color: DS_DARK }];
-        big.textAutoResize = "WIDTH_AND_HEIGHT";
+        dsWrap(big, cardW - 48);
         card.appendChild(big);
       } else {
-        card.appendChild(dsT(fn.family, 28, "Bold", DS_DARK));
+        card.appendChild(dsWrap(dsT(fn.family, 28, "Bold", DS_DARK), cardW - 48));
       }
       card.appendChild(dsT(fn.style, 10, "Regular", DS_MUTED));
       famGrid.appendChild(card);
@@ -2384,26 +2306,26 @@ async function dsBuildTypography(payload: GenerateDesignSystemPayload): Promise<
   }
 
   if (payload.textStyles.length > 0) {
-    frame.appendChild(dsSubLabel("Escala tipográfica"));
+    frame.appendChild(dsSubLabel(guideText("typeScale", currentLocale)));
 
     const SAMPLE_W = 200;
-    const NAME_W   = 160;
-    const SIZE_W   = 72;
-    const WEIGHT_W = 96;
+    const NAME_W   = 360;
+    const SIZE_W   = 100;
+    const WEIGHT_W = 140;
     const LH_W     = 80;
 
     const header = dsTableRow(true);
-    dsAddCell(header, dsT("AMOSTRA",     9, "Medium", DS_MUTED), SAMPLE_W, false);
-    dsAddCell(header, dsT("NOME",        9, "Medium", DS_MUTED), NAME_W,   false);
-    dsAddCell(header, dsT("TAMANHO",     9, "Medium", DS_MUTED), SIZE_W,   false);
-    dsAddCell(header, dsT("PESO",        9, "Medium", DS_MUTED), WEIGHT_W, false);
-    dsAddCell(header, dsT("LINE HEIGHT", 9, "Medium", DS_MUTED), 0,        true);
+    dsAddCell(header, dsT(guideText("sample", currentLocale),     9, "Medium", DS_MUTED), SAMPLE_W, false);
+    dsAddCell(header, dsT(guideText("name", currentLocale),        9, "Medium", DS_MUTED), NAME_W,   false);
+    dsAddCell(header, dsT(guideText("size", currentLocale),     9, "Medium", DS_MUTED), SIZE_W,   false);
+    dsAddCell(header, dsT(guideText("weight", currentLocale),        9, "Medium", DS_MUTED), WEIGHT_W, false);
+    dsAddCell(header, dsT(guideText("lineHeight", currentLocale), 9, "Medium", DS_MUTED), 0,        true);
     frame.appendChild(header);
 
     for (let i = 0; i < payload.textStyles.length; i++) {
       const style = payload.textStyles[i];
       let loaded = true;
-      try { await figma.loadFontAsync(style.signature.fontName as FontName); } catch { loaded = false; }
+      try { await loadFont(style.signature.fontName as FontName); } catch { loaded = false; guideMissingFonts.add(`${style.signature.fontName.family} / ${style.signature.fontName.style}`); }
 
       const shortName = style.name.split("/").pop() || style.name;
       const clampedSz = Math.min(style.signature.fontSize, 48);
@@ -2426,7 +2348,7 @@ async function dsBuildTypography(payload: GenerateDesignSystemPayload): Promise<
       const row = dsTableRow(false, i % 2 === 1);
       row.counterAxisAlignItems = "CENTER";
       dsAddCell(row, sample,                                                               SAMPLE_W, false);
-      dsAddCell(row, dsT(shortName,                              10, "Regular", DS_DARK),  NAME_W,   false);
+      dsAddCell(row, dsT(style.name,                             12, "Regular", DS_DARK),  NAME_W,   false);
       dsAddCell(row, dsT(`${style.signature.fontSize}px`,        10, "Regular", DS_MUTED), SIZE_W,   false);
       dsAddCell(row, dsT(style.signature.fontName.style,         10, "Regular", DS_MUTED), WEIGHT_W, false);
       dsAddCell(row, dsT(lhStr,                                  10, "Regular", DS_MUTED), 0,        true);
@@ -2440,8 +2362,8 @@ async function dsBuildTypography(payload: GenerateDesignSystemPayload): Promise<
 // ── Scale & Effects frame ─────────────────────────────────────────────────────
 
 function dsBuildScaleAndEffects(payload: GenerateDesignSystemPayload): FrameNode {
-  const frame = dsSectionFrame("Scale & Effects");
-  dsSectionHeader(frame, "ESCALA & EFEITOS", "Espaçamento");
+  const frame = dsSectionFrame(guideText("scalesEffects", currentLocale));
+  dsSectionHeader(frame, guideText("scalesEffects", currentLocale), guideText("spacing", currentLocale));
 
   // Border radius — compact visual row
   const radii = payload.sizeItems
@@ -2449,13 +2371,15 @@ function dsBuildScaleAndEffects(payload: GenerateDesignSystemPayload): FrameNode
     .sort((a, b) => a.value - b.value);
 
   if (radii.length > 0) {
-    frame.appendChild(dsSubLabel("Border Radius"));
+    frame.appendChild(dsSubLabel(guideText("radius", currentLocale)));
 
     const row = dsHStack("radius-row", 24);
+    row.primaryAxisSizingMode = "FIXED"; row.resize(DS_CW, 100); row.layoutWrap = "WRAP"; row.counterAxisSpacing = 24;
     row.counterAxisAlignItems = "MAX";
 
     for (const item of radii) {
       const card = dsVStack("r", 6);
+      card.counterAxisSizingMode = "FIXED"; card.resize(240, 100);
       card.counterAxisAlignItems = "CENTER";
       const sz = Math.min(Math.max(item.value * 2 + 20, 24), 80);
       const rect = figma.createRectangle();
@@ -2468,6 +2392,8 @@ function dsBuildScaleAndEffects(payload: GenerateDesignSystemPayload): FrameNode
       lbl.textAutoResize = "WIDTH_AND_HEIGHT";
       card.appendChild(rect);
       card.appendChild(lbl);
+      card.appendChild(dsWrap(dsT(item.name, 12, "Regular", DS_DARK), 240));
+      if (item.primitiveName) card.appendChild(dsT("→ " + item.primitiveName, 12, "Regular", DS_MUTED));
       row.appendChild(card);
     }
     frame.appendChild(row);
@@ -2479,7 +2405,7 @@ function dsBuildScaleAndEffects(payload: GenerateDesignSystemPayload): FrameNode
     .sort((a, b) => a.value - b.value);
 
   if (spacings.length > 0) {
-    frame.appendChild(dsSubLabel("Espaçamento"));
+    frame.appendChild(dsSubLabel(guideText("spacing", currentLocale)));
 
     const chipGrid = figma.createFrame();
     chipGrid.name = "spacing-chips";
@@ -2496,7 +2422,8 @@ function dsBuildScaleAndEffects(payload: GenerateDesignSystemPayload): FrameNode
     const maxVal = Math.max(...spacings.map(s => s.value), 1);
 
     for (const item of spacings) {
-      const chip = dsHStack("chip", 8);
+      const chip = dsVStack("chip", 8);
+      chip.counterAxisSizingMode = "FIXED"; chip.resize(300, 100);
       chip.paddingTop = chip.paddingBottom = 6;
       chip.paddingLeft = chip.paddingRight = 10;
       chip.counterAxisAlignItems = "CENTER";
@@ -2511,6 +2438,7 @@ function dsBuildScaleAndEffects(payload: GenerateDesignSystemPayload): FrameNode
 
       chip.appendChild(bar);
       chip.appendChild(dsT(`${item.value}px`, 10, "Medium", DS_DARK));
+      chip.appendChild(dsWrap(dsT(item.name + (item.primitiveName ? " → " + item.primitiveName : ""), 12, "Regular", DS_DARK), 280));
       chipGrid.appendChild(chip);
     }
     frame.appendChild(chipGrid);
@@ -2518,7 +2446,7 @@ function dsBuildScaleAndEffects(payload: GenerateDesignSystemPayload): FrameNode
 
   // Effects — compact card grid (WRAP)
   if (payload.effectStyles.length > 0) {
-    frame.appendChild(dsSubLabel("Sombras & Efeitos"));
+    frame.appendChild(dsSubLabel(guideText("effects", currentLocale)));
 
     const fxGrid = figma.createFrame();
     fxGrid.name = "effects";
@@ -2533,6 +2461,7 @@ function dsBuildScaleAndEffects(payload: GenerateDesignSystemPayload): FrameNode
 
     for (const item of payload.effectStyles) {
       const card = dsVStack(item.name, 10);
+      card.counterAxisSizingMode = "FIXED"; card.resize(272, 100);
       card.paddingTop = card.paddingBottom = card.paddingLeft = card.paddingRight = 16;
       card.fills = [{ type: "SOLID", color: { r: 1, g: 1, b: 1 } }];
       card.cornerRadius = 8;
@@ -2547,7 +2476,7 @@ function dsBuildScaleAndEffects(payload: GenerateDesignSystemPayload): FrameNode
       const fx = item.effects.map(buildEffectFromRecord).filter((e): e is Effect => e !== null);
       if (fx.length > 0) preview.effects = fx;
 
-      const lbl = dsT(item.name.split("/").pop() || item.name, 10, "Medium", DS_DARK);
+      const lbl = dsT(item.name, 12, "Medium", DS_DARK);
       lbl.textAutoResize = "WIDTH_AND_HEIGHT";
       card.appendChild(preview);
       card.appendChild(lbl);
@@ -2562,7 +2491,7 @@ function dsBuildScaleAndEffects(payload: GenerateDesignSystemPayload): FrameNode
 // ── DS helpers ────────────────────────────────────────────────────────────────
 
 const DS_DARK:  RGB = { r: 0.05, g: 0.10, b: 0.20 };
-const DS_MUTED: RGB = { r: 0.48, g: 0.53, b: 0.60 };
+const DS_MUTED: RGB = { r: 0.32, g: 0.38, b: 0.46 };
 const DS_TEAL:  RGB = { r: 0.22, g: 0.55, b: 0.55 };
 const DS_BLUE:  RGB = { r: 0.30, g: 0.55, b: 0.75 };
 
@@ -2667,6 +2596,7 @@ function dsAddCell(row: FrameNode, content: SceneNode, width: number, grow: bool
     cell.resize(width, 10);
   }
   cell.itemSpacing = 0;
+  if (content.type === "TEXT") { dsWrap(content, width > 0 ? Math.max(40, width - 16) : 480); content.layoutGrow = 1; }
   cell.appendChild(content);
   row.appendChild(cell);
 }
@@ -2674,7 +2604,8 @@ function dsAddCell(row: FrameNode, content: SceneNode, width: number, grow: bool
 function dsT(content: string, size: number, weight: "Regular" | "Medium" | "Bold", color: RGB): TextNode {
   const t2 = figma.createText();
   t2.fontName = { family: "Inter", style: weight };
-  t2.fontSize = size;
+  t2.fontSize = Math.max(size, 12);
+  t2.lineHeight = { unit: "PERCENT", value: 150 };
   t2.characters = content;
   t2.fills = [{ type: "SOLID", color }];
   return t2;
@@ -2709,4 +2640,10 @@ function buildEffectFromRecord(e: Record<string, unknown>): Effect | null {
     };
   }
   return null;
+}
+
+function dsWrap(node: TextNode, width: number): TextNode {
+  node.textAutoResize = "HEIGHT";
+  node.resize(width, Math.max(node.height, 18));
+  return node;
 }

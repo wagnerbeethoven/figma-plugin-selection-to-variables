@@ -1,6 +1,6 @@
 {
   "name": "selection-to-variables",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "private": true,
   "license": "MIT",
   "description": "Figma plugin to turn selection data into variables, text styles, color styles, effect styles, and JSON tokens.",

@@ -1,0 +1,304 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const vm = require('node:vm');
+const esbuild = require('esbuild');
+const bundle = esbuild.buildSync({ entryPoints: ['src/code.ts'], bundle: true, write: false, format: 'iife', target: 'es2018' }).outputFiles[0].text;
+
+function backend() {
+  const messages = [], created = [], events = [];
+  const frame = { id: 'frame', type: 'FRAME', name: 'Frame', children: [
+    { id: 'red', type: 'RECTANGLE', name: 'Red', fills: [{ type: 'SOLID', color: { r: 1, g: 0, b: 0 } }] },
+    { id: 'blue', type: 'RECTANGLE', name: 'Blue', fills: [{ type: 'SOLID', color: { r: 0, g: 0, b: 1 } }] }
+  ] };
+  const figma = {
+    currentPage: { selection: [frame] }, mixed: Symbol('mixed'),
+    showUI() {}, on() {}, notify() {},
+    ui: { postMessage(message) { messages.push(message); } },
+    clientStorage: { async getAsync() { return {}; } },
+    variables: { async getLocalVariableCollectionsAsync() { return []; }, async getLocalVariablesAsync() { return []; } },
+    async getLocalPaintStylesAsync() { events.push('start'); await new Promise(resolve => setTimeout(resolve, 5)); events.push('end'); return []; },
+    createPaintStyle() { const style = {}; created.push(style); return style; }
+  };
+  vm.runInNewContext(bundle, { figma, __html__: '', setTimeout, clearTimeout, console });
+  let requestId = 0;
+  function send(message) {
+    const id = ++requestId;
+    figma.ui.onmessage({ ...message, requestId: id });
+    return new Promise((resolve, reject) => {
+      const deadline = Date.now() + 2000;
+      function poll() {
+        if (messages.some(m => m.type === 'operation-complete' && m.requestId === id)) return resolve();
+        if (Date.now() > deadline) return reject(new Error('Operation timed out'));
+        setTimeout(poll, 2);
+      }
+      poll();
+    });
+  }
+  return { frame, figma, messages, created, events, send };
+}
+
+test('scan emits a single consolidated result', async () => {
+  const b = backend();
+  await b.send({ type: 'scan-selection' });
+  assert.equal(b.messages.filter(m => m.type === 'scan-result').length, 1);
+  assert.equal(b.messages.filter(m => /^(color|text|effect)-styles-result$/.test(m.type)).length, 0);
+});
+
+test('a stalled read-only preview does not block a selection scan',async()=>{
+  const b=backend();
+  b.figma.variables.getLocalVariableCollectionsAsync=()=>new Promise(()=>{});
+  b.figma.ui.onmessage({type:'preview-variables',requestId:100,collectionName:'Target',modeName:'Base',items:[]});
+  await b.send({type:'scan-selection'});
+  assert.equal(b.messages.filter(m=>m.type==='scan-result').length,1);
+});
+
+for (const stalled of ['storage', 'collections']) {
+  test(`opening with selected frames can scan while startup ${stalled} is pending`, async () => {
+    const b = backend();
+    if (stalled === 'storage') b.figma.clientStorage.getAsync = () => new Promise(() => {});
+    else b.figma.variables.getLocalVariableCollectionsAsync = () => new Promise(() => {});
+    b.figma.ui.onmessage({ type: 'load-prefs' });
+    await b.send({ type: 'scan-selection', namingMode: 'semantic', locale: 'pt-BR' });
+    assert.equal(b.messages.filter(m => m.type === 'scan-result').length, 1);
+    assert.ok(b.messages.find(m => m.type === 'scan-result').items.length > 0);
+  });
+}
+
+test('backend creates only checked styles and creates none for empty review', async () => {
+  const b = backend();
+  await b.send({ type: 'scan-selection' });
+  const selected = b.messages.find(m => m.type === 'scan-result').colorStyles[0];
+  await b.send({ type: 'create-color-styles', applyToSelection: false, styles: [{ key: selected.key, name: 'Reviewed' }] });
+  assert.equal(b.created.length, 1);
+  assert.equal(b.created[0].name, 'Reviewed');
+  await b.send({ type: 'create-color-styles', applyToSelection: false, styles: [] });
+  assert.equal(b.created.length, 1);
+});
+
+test('backend serializes asynchronous creation requests', async () => {
+  const b = backend();
+  await Promise.all([b.send({ type: 'create-color-styles', applyToSelection: false }), b.send({ type: 'create-color-styles', applyToSelection: false })]);
+  assert.deepEqual(b.events, ['start', 'end', 'start', 'end']);
+});
+
+test('watch regenerates final HTML for script and template changes', async () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const { spawn } = require('node:child_process');
+  const fixture = fs.mkdtempSync(path.resolve('.tmp-tests/watch-'));
+  fs.mkdirSync(path.join(fixture, 'src'));
+  const script = fs.readFileSync('build.js', 'utf8').replace('require("esbuild")', `require(${JSON.stringify(require.resolve('esbuild'))})`);
+  fs.writeFileSync(path.join(fixture, 'build.js'), script);
+  fs.writeFileSync(path.join(fixture, 'package.json'), '{"version":"test"}');
+  fs.writeFileSync(path.join(fixture, 'src/code.ts'), 'console.log("backend");');
+  fs.writeFileSync(path.join(fixture, 'src/ui.ts'), 'console.log("first-script");');
+  fs.writeFileSync(path.join(fixture, 'src/ui.html'), '<!-- UI_SCRIPT -->');
+  const child = spawn(process.execPath, ['build.js', '--watch'], { cwd: fixture, windowsHide: true, stdio: 'ignore' });
+  const output = path.join(fixture, 'dist/ui.html');
+  async function waitFor(text) {
+    const deadline = Date.now() + 5000;
+    while (Date.now() < deadline) {
+      if (fs.existsSync(output) && fs.readFileSync(output, 'utf8').includes(text)) return;
+      await new Promise(resolve => setTimeout(resolve, 30));
+    }
+    throw new Error(`Watch did not produce ${text}`);
+  }
+  try {
+    await waitFor('first-script');
+    fs.writeFileSync(path.join(fixture, 'src/ui.ts'), 'console.log("updated-script");');
+    await waitFor('updated-script');
+    fs.writeFileSync(path.join(fixture, 'src/ui.html'), '<div>updated-template</div><!-- UI_SCRIPT -->');
+    await waitFor('updated-template');
+    assert.match(fs.readFileSync(output, 'utf8'), /updated-script/);
+  } finally {
+    const stopped = new Promise(resolve => child.once('exit', resolve));
+    child.kill();
+    await stopped;
+    // Only the fixture created by this test is removed.
+    fs.rmSync(fixture, { recursive: true, force: true });
+  }
+});
+
+test('variables reuse only the chosen collection and mode', async () => {
+  const b = backend();
+  const target = { id: 'target', name: 'Target', modes: [{ modeId: 'base', name: 'Base' }, { modeId: 'dark', name: 'Dark' }] };
+  const other = { id: 'other', name: 'Other', modes: [{ modeId: 'other-base', name: 'Base' }] };
+  const writes = [], created = [];
+  const variables = [
+    { id: 'wrong-name', name: 'size/gap', resolvedType: 'FLOAT', variableCollectionId: 'other', valuesByMode: { 'other-base': 99 } },
+    { id: 'wrong-mode', name: 'custom', resolvedType: 'FLOAT', variableCollectionId: 'target', valuesByMode: { base: 16, dark: 24 } },
+    { id: 'right-mode', name: 'custom-dark', resolvedType: 'FLOAT', variableCollectionId: 'target', valuesByMode: { base: 24, dark: 16 } }
+  ];
+  b.figma.variables.getLocalVariableCollectionsAsync = async () => [target, other];
+  b.figma.variables.getLocalVariablesAsync = async () => variables;
+  b.figma.variables.createVariable = (name, collection, type) => {
+    const v = { id: 'new', name, resolvedType: type, variableCollectionId: collection.id, valuesByMode: {}, setValueForMode(mode, value) { writes.push([mode, value]); } };
+    created.push(v); return v;
+  };
+  await b.send({ type: 'create-variables', collectionName: 'Target', modeName: 'Dark', bindToSelection: false, items: [{ id: 'gap', name: 'size/gap', type: 'FLOAT', group: 'sizes', include: true, value: 16 }] });
+  assert.equal(created.length, 1, 'same values do not merge different token identities');
+  assert.deepEqual(writes, [['dark', 16]]);
+  await b.send({ type: 'create-variables', collectionName: 'Target', modeName: 'Dark', bindToSelection: false, items: [{ id: 'gap', name: 'size/gap', type: 'FLOAT', group: 'sizes', include: true, value: 32 }] });
+  assert.equal(created.length, 2, 'same name in another collection does not prevent creation');
+  assert.equal(created[0].variableCollectionId, 'target');
+  assert.deepEqual(writes, [['dark', 16], ['dark', 32]]);
+});
+
+function variableStore(b) {
+  const collections = [{ id: 'target', name: 'Target', modes: [{ modeId: 'base', name: 'Base' }] }];
+  const variables = [];
+  b.figma.variables.getLocalVariableCollectionsAsync = async () => collections;
+  b.figma.variables.getLocalVariablesAsync = async () => variables;
+  b.figma.variables.createVariableCollection = name => {
+    const c = { id: name, name, modes: [{ modeId: name + '-value', name: 'Value' }], renameMode(id, name) { this.modes.find(m => m.modeId === id).name = name; } };
+    collections.push(c); return c;
+  };
+  b.figma.variables.createVariable = (name, collection, resolvedType) => {
+    const v = { id: 'v' + variables.length, name, variableCollectionId: collection.id, resolvedType, valuesByMode: {}, setValueForMode(mode, value) { this.valuesByMode[mode] = value; } };
+    variables.push(v); return v;
+  };
+  return variables;
+}
+
+test('numeric scan separates purposes and binds properties through source metadata', async () => {
+  const b = backend(), bindings = [];
+  Object.assign(b.frame, { name: 'Button', width:16, height:16, cornerRadius:16, topLeftRadius:16, topRightRadius:16, bottomLeftRadius:16, bottomRightRadius:16, layoutMode:'HORIZONTAL', itemSpacing:16, paddingTop:16, paddingRight:16, paddingBottom:16, paddingLeft:16, setBoundVariable(field, variable) { bindings.push([field, variable.name]); } });
+  b.frame.children = [{ id:'text', type:'TEXT', name:'Label', characters:'Save', fontName:{family:'Inter',style:'Regular'}, fontSize:16, lineHeight:{unit:'PIXELS',value:16}, letterSpacing:{unit:'PIXELS',value:0}, paragraphSpacing:0, textCase:'ORIGINAL', textDecoration:'NONE', setRangeBoundVariable(start,end,field,variable) { bindings.push([field,variable.name]); }, setBoundVariable() {} }];
+  variableStore(b);
+  await b.send({type:'scan-selection', namingMode:'primitive'});
+  const items = b.messages.find(m => m.type === 'scan-result').items;
+  assert.equal(items.filter(i => i.type === 'FLOAT').length,5);
+  await b.send({type:'create-variables', namingMode:'primitive', collectionName:'Target',modeName:'Base',bindToSelection:true,items:items.map(i=>({...i,include:true}))});
+  assert.ok(bindings.some(([field,name])=>field==='fontSize' && name==='primitive/typography/font-size/16'));
+  assert.ok(bindings.some(([field,name])=>field==='paddingTop' && name==='primitive/spacing/16'));
+  assert.ok(bindings.some(([field,name])=>field==='topLeftRadius' && name==='primitive/radius/16'));
+  assert.equal(b.messages.filter(m=>m.type==='action-feedback' && m.level==='error').length,0);
+});
+
+test('semantic colors preserve different roles and share an exact primitive', async () => {
+  const b = backend();
+  b.frame.children[0].name='Primary Button';
+  b.frame.children[1].name='Card';
+  b.frame.children[1].fills=b.frame.children[0].fills;
+  const variables=variableStore(b);
+  await b.send({type:'scan-selection',namingMode:'semantic'});
+  const items=b.messages.find(m=>m.type==='scan-result').items;
+  assert.equal(items.length,2);
+  await b.send({type:'create-variables',namingMode:'semantic',collectionName:'Target',modeName:'Base',bindToSelection:false,items:items.map(i=>({...i,include:true}))});
+  assert.equal(variables.filter(v=>v.variableCollectionId==='Primitives').length,1);
+  const aliases=variables.filter(v=>v.variableCollectionId==='target');
+  assert.equal(aliases.length,2);
+  assert.equal(aliases[0].valuesByMode.base.id, aliases[1].valuesByMode.base.id);
+  assert.equal(aliases[0].valuesByMode.base.type,'VARIABLE_ALIAS');
+});
+
+test('UI locale and selection order do not change suggested variable names', async () => {
+  const b=backend();
+  await b.send({type:'scan-selection',locale:'en',namingMode:'primitive'});
+  const first=b.messages.filter(m=>m.type==='scan-result').at(-1).items.map(i=>i.name).sort();
+  b.frame.children.reverse();
+  await b.send({type:'scan-selection',locale:'pt-BR',namingMode:'primitive'});
+  const second=b.messages.filter(m=>m.type==='scan-result').at(-1).items.map(i=>i.name).sort();
+  assert.deepEqual(first,second);
+});
+
+test('border colors are collected and bound without replacing fills', async () => {
+  const b=backend();const variables=variableStore(b);
+  b.frame.children=[{id:'border',type:'RECTANGLE',name:'Card',strokes:[{type:'SOLID',color:{r:0,g:0,b:1}}],fills:[{type:'SOLID',color:{r:1,g:0,b:0}}]}];
+  b.figma.variables.setBoundVariableForPaint=(paint,field,variable)=>({...paint,boundVariables:{[field]:{id:variable.id}}});
+  await b.send({type:'scan-selection',namingMode:'semantic'});
+  const items=b.messages.find(m=>m.type==='scan-result').items;
+  assert.ok(items.some(item=>item.category.startsWith('border/')));
+  await b.send({type:'create-variables',namingMode:'semantic',collectionName:'Target',modeName:'Base',bindToSelection:true,items:items.map(item=>({...item,include:true}))});
+  assert.ok(b.frame.children[0].strokes[0].boundVariables.color.id);
+  assert.equal(b.frame.children[0].fills[0].color.r,1);
+});
+
+test('preview is read-only and a late conflict leaves no earlier creations', async () => {
+  const b=backend(),vars=variableStore(b);
+  const items=[{id:'a',name:'new/first',type:'FLOAT',value:16,include:true},{id:'b',name:'new/second',type:'FLOAT',value:NaN,include:true}];
+  await b.send({type:'preview-variables',collectionName:'Target',modeName:'Base',bindToSelection:false,items});
+  assert.equal(vars.length,0);
+  assert.match(b.messages.find(m=>m.type==='creation-preview').error,/Invalid/);
+  await b.send({type:'create-variables',collectionName:'Target',modeName:'Base',bindToSelection:false,items});
+  assert.equal(vars.length,0);
+});
+
+test('preview returns structured localized validation without changing variables',async()=>{
+  const b=backend(),vars=variableStore(b);
+  await b.send({type:'scan-selection',locale:'pt-BR'});
+  await b.send({type:'preview-variables',collectionName:'Target',modeName:'Base',items:[{id:'a',name:'spacing/16',type:'FLOAT',value:16,include:true},{id:'b',name:'spacing/16',type:'FLOAT',value:24,include:true}]});
+  const response=b.messages.find(m=>m.type==='creation-preview');
+  assert.equal(response.errorDetail.code,'duplicate_name');assert.equal(response.errorDetail.params.name,'spacing/16');
+  assert.match(response.error,/Nome de variável duplicado/);assert.equal(vars.length,0);
+});
+
+test('application failures contain layer, field and reason', async () => {
+  const b=backend();variableStore(b);
+  b.frame.children=[];b.frame.name='Button';b.frame.layoutMode='HORIZONTAL';b.frame.itemSpacing=16;
+  b.frame.setBoundVariable=()=>{throw new Error('Binding unavailable');};
+  await b.send({type:'scan-selection'});
+  const items=b.messages.find(m=>m.type==='scan-result').items;
+  await b.send({type:'create-variables',collectionName:'Target',modeName:'Base',bindToSelection:true,items:items.map(i=>({...i,include:true}))});
+  const result=b.messages.filter(m=>m.type==='operation-complete').at(-1);
+  assert.equal(result.failures.length,1);
+  assert.equal(result.failures[0].field,'itemSpacing');
+  assert.equal(result.failures[0].target,'Button');
+  assert.match(result.failures[0].reason,/Binding unavailable/);
+});
+
+test('paint styles prefer the semantic alias for their role', async () => {
+  const b=backend(),vars=variableStore(b);
+  b.frame.children=[b.frame.children[0]];b.frame.children[0].name='Primary Button';
+  const paints=[];
+  b.figma.clientStorage.getAsync=async()=>({collectionName:'Target',modeName:'Base'});
+  b.figma.variables.setBoundVariableForPaint=(paint,field,variable)=>{paints.push(variable.name);return paint;};
+  await b.send({type:'scan-selection',namingMode:'semantic'});
+  const items=b.messages.find(m=>m.type==='scan-result').items;
+  await b.send({type:'create-variables',namingMode:'semantic',collectionName:'Target',modeName:'Base',bindToSelection:false,items:items.map(item=>({...item,include:true}))});
+  await b.send({type:'create-color-styles',applyToSelection:false});
+  assert.ok(paints.some(name=>name.startsWith('semantic/color/action/button/primary/')));
+  assert.equal(b.messages.filter(m=>m.type==='action-feedback'&&m.level==='error').length,0);
+});
+
+function guideCanvas(b) {
+  const nodes=[],frames=[];
+  function node(type) {
+    const n={type,height:100,width:100,children:[],resize(w,h){this.width=w;this.height=h;},appendChild(child){this.children.push(child);}};
+    nodes.push(n);return n;
+  }
+  b.figma.createFrame=()=>node('FRAME');b.figma.createRectangle=()=>node('RECTANGLE');b.figma.createText=()=>node('TEXT');
+  b.figma.currentPage.appendChild=n=>frames.push(n);
+  b.figma.viewport={center:{x:0,y:0},scrollAndZoomIntoView(){}};
+  b.figma.loadFontAsync=async fn=>{if(fn.family==='Unavailable')throw Error('Font unavailable');};
+  return {nodes,frames};
+}
+
+for(const [locale,title] of [['en','Colors'],['pt-BR','Cores'],['es','Colores']]) {
+  test(`guide translates headings, wraps names and reports completion in ${locale}`, async()=>{
+    const b=backend(),canvas=guideCanvas(b);
+    const long='semantic/color/action/button/primary/default/very-long-token';
+    await b.send({type:'generate-design-system',locale,colorItems:[{name:long,value:{r:1,g:0,b:0,a:1},primitiveName:'primitive/color/red/500'}],colorStyles:[],textStyles:[],sizeItems:[],effectStyles:[]});
+    assert.equal(canvas.frames[0].name,title);
+    const labels=canvas.nodes.filter(n=>n.type==='TEXT');
+    assert.ok(labels.every(n=>n.fontSize>=12));
+    assert.ok(labels.some(n=>n.characters===long&&n.textAutoResize==='HEIGHT'&&n.width<=320));
+    const progress=b.messages.filter(m=>m.type==='guide-progress');assert.equal(progress.length,2);
+    const summary=b.messages.find(m=>m.type==='guide-summary');assert.equal(summary.count,1);assert.equal(summary.failed,false);
+  });
+}
+
+test('guide reports unavailable fonts and creates fallback samples', async()=>{
+  const b=backend(),canvas=guideCanvas(b);
+  await b.send({type:'generate-design-system',locale:'pt-BR',colorItems:[],colorStyles:[],sizeItems:[],effectStyles:[],textStyles:[{name:'type/body',signature:{fontName:{family:'Unavailable',style:'Regular'},fontSize:16,lineHeight:{unit:'AUTO'}}}]});
+  const summary=b.messages.find(m=>m.type==='guide-summary');
+  assert.equal(summary.count,1);assert.deepEqual(Array.from(summary.missingFonts),['Unavailable / Regular']);
+  assert.ok(canvas.nodes.filter(n=>n.type==='TEXT').every(n=>n.fontName.family==='Inter'));
+});
+
+test('guide reports a failed essential font load with zero completed frames', async()=>{
+  const b=backend();guideCanvas(b);b.figma.loadFontAsync=async()=>{throw Error('Inter unavailable');};
+  await b.send({type:'generate-design-system',colorItems:[],colorStyles:[],sizeItems:[],effectStyles:[],textStyles:[]});
+  const summary=b.messages.find(m=>m.type==='guide-summary');assert.equal(summary.failed,true);assert.equal(summary.count,0);
+  assert.ok(b.messages.some(m=>m.type==='operation-complete'));
+});

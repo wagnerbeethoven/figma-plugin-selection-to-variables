@@ -7,23 +7,43 @@
       :root {
         --plugin-accent: #007a7a;
         --plugin-accent-hover: #006262;
-        --plugin-accent-subtle: rgba(0, 122, 122, 0.08);
+        --plugin-accent-subtle: #eaf5f3;
         --plugin-accent-fg: #ffffff;
         --plugin-accent-spinner: rgba(255, 255, 255, 0.3);
+        --plugin-accent-pulse: rgba(0, 122, 122, 0.4);
+        --plugin-success: #196244;
+        --plugin-success-fg: #ffffff;
+        --badge-colors-bg: #fff0e9;
+        --badge-colors-fg: #99381c;
+        --badge-texts-bg: #edf4ff;
+        --badge-texts-fg: #2458a0;
+        --badge-sizes-bg: #eaf6ef;
+        --badge-sizes-fg: #196244;
+        --badge-style-bg: #f4edff;
+        --badge-style-fg: #673c9a;
+        --badge-alias-bg: #fff4d6;
+        --badge-alias-fg: #775000;
       }
 
-      @media (prefers-color-scheme: dark) {
-        :root {
+      html.figma-dark {
           --plugin-accent: #f0c24a;
           --plugin-accent-hover: #d4a832;
-          --plugin-accent-subtle: rgba(240, 194, 74, 0.12);
+          --plugin-accent-subtle: #39321f;
           --plugin-accent-fg: #1a1a1a;
           --plugin-accent-spinner: rgba(0, 0, 0, 0.2);
-        }
-        @keyframes pulse {
-          0%   { box-shadow: 0 0 0 0   rgba(240, 194, 74, 0.4); }
-          100% { box-shadow: 0 0 0 7px rgba(240, 194, 74, 0); }
-        }
+          --plugin-accent-pulse: rgba(240, 194, 74, 0.4);
+          --plugin-success: #9ee0b8;
+          --plugin-success-fg: #20372a;
+          --badge-colors-bg: #392b25;
+          --badge-colors-fg: #ffb69e;
+          --badge-texts-bg: #243044;
+          --badge-texts-fg: #a9ccff;
+          --badge-sizes-bg: #20372a;
+          --badge-sizes-fg: #9ee0b8;
+          --badge-style-bg: #332640;
+          --badge-style-fg: #d6b8ff;
+          --badge-alias-bg: #3a321e;
+          --badge-alias-fg: #f5d17d;
       }
 
       * {
@@ -32,7 +52,7 @@
 
       body {
         margin: 0;
-        font: 12px/1.5 "Inter", "Segoe UI", system-ui, sans-serif;
+        font: 13px/1.5 "Inter", "Segoe UI", system-ui, sans-serif;
         background: var(--figma-color-bg);
         color: var(--figma-color-text);
       }
@@ -45,6 +65,8 @@
 
       /* ── Header ── */
       .header {
+        gap: 12px;
+        flex-wrap: wrap;
         display: flex;
         align-items: center;
         justify-content: space-between;
@@ -54,11 +76,13 @@
       }
 
       .header-title {
+        min-width: 0;
         font-size: 13px;
         font-weight: 600;
       }
 
       .header-actions {
+        flex-shrink: 0;
         display: flex;
         align-items: center;
         gap: 6px;
@@ -67,12 +91,38 @@
       .locale-select {
         width: auto;
         padding: 3px 6px;
-        font-size: 11px;
+        font-size: 12px;
         border-radius: 5px;
         border: 1px solid var(--figma-color-border);
         background: var(--figma-color-bg-secondary);
         color: var(--figma-color-text-secondary);
         cursor: pointer;
+      }
+
+      #localeSelect { min-width: 100px; width: auto; }
+      .design-guide-panel { display: grid; gap: 12px; margin-top: 16px; }
+      .paged-items { display: grid; gap: 8px; }
+      .list-pagination { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding-block: 12px; font-size: 12px; }
+      .list-pagination [role="status"] { font-variant-numeric: tabular-nums; color: var(--figma-color-text-secondary); }
+      #creationPreview details, .design-guide-panel details { padding-block: 8px; }
+      #creationPreview summary, .design-guide-panel summary { cursor: pointer; font-weight: 500; color: var(--figma-color-text); padding-block: 4px; }
+      #creationPreview ul, .design-guide-panel ul { padding-inline-start: 20px; margin-block: 12px; }
+      #guideResult p, #operationResults p { margin-block: 8px; }
+      .preview-recovery, #creationEmpty {
+        display: grid;
+        justify-items: start;
+        gap: 10px;
+        padding: 12px;
+        border: 1px solid var(--figma-color-border);
+        border-radius: 6px;
+        background: var(--figma-color-bg-secondary);
+      }
+      .preview-recovery p, #creationEmpty p { margin: 0; }
+      .app { caret-color: var(--plugin-accent); }
+      .app ::selection { background: var(--plugin-accent); color: var(--plugin-accent-fg); }
+      #creationPreview, #operationResults, #guideResult, #guideStatus, .design-guide-panel {
+        overflow-wrap: anywhere;
+        min-width: 0;
       }
 
       .locale-select:focus {
@@ -85,7 +135,7 @@
       .about-btn {
         width: auto;
         padding: 3px 7px;
-        font-size: 11px;
+        font-size: 12px;
         border-radius: 5px;
         background: transparent;
         border-color: transparent;
@@ -99,6 +149,8 @@
       }
 
       dialog {
+        max-height: calc(100vh - 32px);
+        overflow-y: auto;
         width: min(400px, 92vw);
         padding: 0;
         border: 1px solid var(--figma-color-border);
@@ -129,7 +181,7 @@
       .about-close {
         width: auto;
         padding: 3px 8px;
-        font-size: 11px;
+        font-size: 12px;
         background: transparent;
         border-color: transparent;
         color: var(--figma-color-text-secondary);
@@ -161,7 +213,7 @@
       }
 
       .about-label {
-        font-size: 10px;
+        font-size: 12px;
         font-weight: 600;
         text-transform: uppercase;
         letter-spacing: 0.06em;
@@ -172,7 +224,7 @@
       .about-meta {
         display: flex;
         gap: 16px;
-        font-size: 11px;
+        font-size: 12px;
         color: var(--figma-color-text-secondary);
         padding: 10px 12px;
         background: var(--figma-color-bg-secondary);
@@ -236,7 +288,7 @@
       }
 
       .about-link-url {
-        font-size: 10px;
+        font-size: 12px;
         color: var(--figma-color-text-secondary);
       }
 
@@ -253,7 +305,7 @@
 
       .whats-new summary {
         padding: 9px 12px;
-        font-size: 11px;
+        font-size: 12px;
         font-weight: 600;
         cursor: pointer;
         user-select: none;
@@ -289,7 +341,7 @@
         display: flex;
         flex-direction: column;
         gap: 5px;
-        font-size: 11px;
+        font-size: 12px;
         color: var(--figma-color-text-secondary);
         line-height: 1.5;
         list-style: disc;
@@ -318,7 +370,7 @@
         display: flex;
         align-items: center;
         justify-content: center;
-        font-size: 11px;
+        font-size: 12px;
         font-weight: 700;
         flex-shrink: 0;
         border: 1.5px solid var(--figma-color-border);
@@ -334,13 +386,13 @@
       }
 
       .step[data-state="done"] .step-dot {
-        background: var(--figma-color-bg-success, #1a7f5a);
+        background: var(--plugin-success);
         border-color: transparent;
-        color: #fff;
+        color: var(--plugin-success-fg);
       }
 
       .step-label {
-        font-size: 11px;
+        font-size: 12px;
         font-weight: 500;
         color: var(--figma-color-text-secondary);
         white-space: nowrap;
@@ -360,6 +412,7 @@
 
       /* ── Content ── */
       .content {
+        min-height: 0;
         flex: 1;
         overflow-y: auto;
         padding: 14px;
@@ -383,7 +436,7 @@
       }
 
       .field-label {
-        font-size: 11px;
+        font-size: 12px;
         font-weight: 500;
         color: var(--figma-color-text-secondary);
       }
@@ -410,7 +463,7 @@
 
       .row-2 {
         display: grid;
-        grid-template-columns: 1fr 1fr;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
         gap: 10px;
       }
 
@@ -566,7 +619,7 @@
 
       .tab {
         padding: 7px 11px;
-        font-size: 11px;
+        font-size: 12px;
         font-weight: 500;
         color: var(--figma-color-text-secondary);
         background: transparent;
@@ -630,7 +683,7 @@
         align-items: center;
         justify-content: space-between;
         padding: 6px 0;
-        font-size: 11px;
+        font-size: 12px;
         font-weight: 600;
         color: var(--figma-color-text-secondary);
         border-bottom: 1px solid var(--figma-color-border);
@@ -673,6 +726,7 @@
       }
 
       .item-main {
+        min-width: 0;
         display: grid;
         grid-template-columns: minmax(150px, 1.6fr) minmax(90px, 1fr) 28px 16px;
         align-items: center;
@@ -703,7 +757,7 @@
       .item-value,
       .item-occurrences {
         color: var(--figma-color-text-secondary);
-        font-size: 11px;
+        font-size: 12px;
         white-space: nowrap;
         overflow: hidden;
         text-overflow: ellipsis;
@@ -717,7 +771,9 @@
       }
 
       .badge {
-        font-size: 10px;
+        max-width: 100%;
+        overflow-wrap: anywhere;
+        font-size: 12px;
         font-weight: 600;
         letter-spacing: 0.03em;
         padding: 2px 6px;
@@ -728,27 +784,33 @@
       }
 
       .badge-colors {
-        background: rgba(242, 72, 34, 0.1);
-        color: var(--figma-color-text-danger, #e54a26);
-        border-color: rgba(242, 72, 34, 0.2);
+        background: var(--badge-colors-bg);
+        color: var(--badge-colors-fg);
+        border-color: currentColor;
       }
 
       .badge-texts {
-        background: rgba(68, 136, 255, 0.1);
-        color: #3a7be0;
-        border-color: rgba(68, 136, 255, 0.2);
+        background: var(--badge-texts-bg);
+        color: var(--badge-texts-fg);
+        border-color: currentColor;
       }
 
       .badge-sizes {
-        background: rgba(26, 127, 90, 0.1);
-        color: var(--figma-color-text-success, #1a7f5a);
-        border-color: rgba(26, 127, 90, 0.2);
+        background: var(--badge-sizes-bg);
+        color: var(--badge-sizes-fg);
+        border-color: currentColor;
       }
 
       .badge-style {
-        background: rgba(160, 96, 224, 0.1);
-        color: #9055cc;
-        border-color: rgba(160, 96, 224, 0.2);
+        background: var(--badge-style-bg);
+        color: var(--badge-style-fg);
+        border-color: currentColor;
+      }
+
+      .badge-alias {
+        background: var(--badge-alias-bg);
+        color: var(--badge-alias-fg);
+        border-color: currentColor;
       }
 
       .color-chip {
@@ -764,7 +826,7 @@
         display: flex;
         gap: 10px;
         flex-wrap: wrap;
-        font-size: 11px;
+        font-size: 12px;
         color: var(--figma-color-text-secondary);
         padding-bottom: 8px;
         border-bottom: 1px solid var(--figma-color-border);
@@ -810,7 +872,7 @@
 
       /* ── Summary ── */
       .summary-text {
-        font-size: 11px;
+        font-size: 12px;
         color: var(--figma-color-text-secondary);
         margin: 0;
         line-height: 1.6;
@@ -895,10 +957,10 @@
 
       @keyframes pulse {
         0% {
-          box-shadow: 0 0 0 0 rgba(0, 122, 122, 0.4);
+          box-shadow: 0 0 0 0 var(--plugin-accent-pulse);
         }
         100% {
-          box-shadow: 0 0 0 7px rgba(0, 122, 122, 0);
+          box-shadow: 0 0 0 7px transparent;
         }
       }
 
@@ -906,6 +968,34 @@
         to {
           transform: rotate(360deg);
         }
+      }
+      .app :is(button, input, select, summary, [role="button"], [role="status"][tabindex]):focus-visible,
+      dialog :is(button, input, select, summary):focus-visible {
+        outline: 2px solid var(--plugin-accent); outline-offset: 2px;
+      }
+      .step-panel:focus { outline: none; }
+      .field, .group-section, .group-body { min-width: 0; }
+      .group-header > span:first-child { min-width: 0; overflow-wrap: anywhere; }
+      .group-header > span:last-child { flex-shrink: 0; }
+      @media (max-width: 520px) {
+        .row-2, .target-grid { grid-template-columns: minmax(0, 1fr); }
+        .header-actions { flex-wrap: wrap; max-width: 100%; }
+        .stepper { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
+        .step-connector { display: none; }
+        .step-label { white-space: normal; }
+        .tabs { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+        .footer, .footer-right { flex-wrap: wrap; }
+        .footer-right { min-width: 0; }
+        button { max-width: 100%; white-space: normal; }
+        .item-main, .style-main { grid-template-columns: minmax(0, 1fr) 40px 20px; }
+        .item-name-input { grid-column: 1 / -1; min-width: 0; }
+        .item-value { grid-column: 1; }
+        .item-occurrences { grid-column: 2; }
+        .item-main > input[type="checkbox"] { grid-column: 3; }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .status-dot, [data-loading="true"]::before { animation: none !important; }
+        .toast, .step-dot { transition: none; }
       }
     </style>
   </head>
@@ -916,7 +1006,7 @@
       <header class="header">
         <span class="header-title">Selection to Variables</span>
         <div class="header-actions">
-          <select id="localeSelect" class="locale-select" aria-label="Language"></select>
+              <select id="localeSelect" class="locale-select" data-i18n-aria-label="aria_language" aria-label="Language"><option value="en">English</option><option value="pt-BR">Português</option><option value="es">Español</option></select>
           <button class="about-btn btn-ghost" id="aboutButton" aria-haspopup="dialog" data-i18n="about_btn">About</button>
           <button class="btn-ghost" id="windowToggleButton" style="width:auto;padding:4px 8px;font-size:11px;">Maximize</button>
         </div>
@@ -961,13 +1051,22 @@
             <div class="field">
               <label class="field-label" for="collectionSelect" data-i18n="field_collection">Collection</label>
               <select id="collectionSelect"></select>
-              <input class="hidden" id="newCollectionName" data-i18n-placeholder="placeholder_collection" placeholder="Collection name" value="Selection Variables" />
+              <input class="hidden" id="newCollectionName" data-i18n-aria-label="field_collection" aria-label="newCollectionName" data-i18n-placeholder="placeholder_collection" placeholder="Collection name" value="Selection Variables" />
             </div>
             <div class="field">
               <label class="field-label" for="modeSelect" data-i18n="field_mode">Mode</label>
               <select id="modeSelect"></select>
-              <input class="hidden" id="newModeName" data-i18n-placeholder="placeholder_mode" placeholder="Mode name" value="Base" />
+              <input class="hidden" id="newModeName" data-i18n-aria-label="field_mode" aria-label="newModeName" data-i18n-placeholder="placeholder_mode" placeholder="Mode name" value="Base" />
             </div>
+          </div>
+
+          <div class="field">
+            <label class="field-label" for="namingMode" data-i18n="field_naming_mode">Variable naming</label>
+            <select id="namingMode" aria-describedby="namingHelp">
+              <option value="primitive" data-i18n="naming_primitive">Primitive</option>
+              <option value="semantic" data-i18n="naming_semantic">Semantic</option>
+            </select>
+            <p id="namingHelp" class="summary-text"></p>
           </div>
 
           <label class="toggle">
@@ -978,6 +1077,36 @@
           <label class="toggle">
             <input id="autoScanSelection" type="checkbox" />
             <span data-i18n="toggle_auto_scan">Auto-refresh on selection change</span>
+          </label>
+
+          <label class="toggle">
+            <input id="gridEnabled" type="checkbox" />
+            <span data-i18n="toggle_grid_enabled">Snap sizes to a spacing grid</span>
+          </label>
+
+          <div class="row-2 hidden" id="gridConfigRow">
+            <div class="field">
+              <label class="field-label" for="gridSnapModeSelect" data-i18n="field_snap_mode">Snap mode</label>
+              <select id="gridSnapModeSelect">
+                <option value="grid" data-i18n="option_snap_grid">Grid steps</option>
+                <option value="exact" data-i18n="option_snap_exact">Exact values</option>
+              </select>
+            </div>
+            <div class="field" id="gridBaseUnitField">
+              <label class="field-label" for="gridBaseUnitSelect" data-i18n="field_grid_base">Base unit</label>
+              <select id="gridBaseUnitSelect">
+                <option value="4">4</option>
+                <option value="8" selected>8</option>
+                <option value="10">10</option>
+                <option value="__custom__" data-i18n="option_grid_base_custom">Custom…</option>
+              </select>
+              <input class="hidden" id="gridCustomSteps" data-i18n-aria-label="placeholder_grid_custom" aria-label="gridCustomSteps" data-i18n-placeholder="placeholder_grid_custom" placeholder="4, 8, 12, 16, 24" />
+            </div>
+          </div>
+
+          <label class="toggle">
+            <input id="colorAliasEnabled" type="checkbox" />
+            <span data-i18n="toggle_color_alias">Alias colors to palette roots</span>
           </label>
 
           <div class="status-bar">
@@ -995,13 +1124,17 @@
 
         <!-- Step 2: Review -->
         <div class="step-panel step-panel--review" data-step="2" id="stepPanel2">
-          <nav class="tabs" role="tablist" aria-label="Token types">
+          <nav class="tabs" role="tablist" data-i18n-aria-label="aria_token_types" aria-label="Token types">
             <button class="tab" role="tab" aria-selected="true" aria-controls="tabPanelColors" data-tab="colors" data-active="true" id="tabColors" data-i18n="tab_colors">Colors</button>
             <button class="tab" role="tab" aria-selected="false" aria-controls="tabPanelTypography" data-tab="typography" tabindex="-1" id="tabTypography" data-i18n="tab_typography">Typography</button>
             <button class="tab" role="tab" aria-selected="false" aria-controls="tabPanelSizes" data-tab="sizes" tabindex="-1" id="tabSizes" data-i18n="tab_sizes">Sizes</button>
             <button class="tab" role="tab" aria-selected="false" aria-controls="tabPanelEffects" data-tab="effects" tabindex="-1" id="tabEffects" data-i18n="tab_effects">Effects</button>
           </nav>
 
+          <div class="field" style="padding:8px 12px;">
+            <label class="field-label" for="reviewSearch" data-i18n="review_search">Search tokens and styles</label>
+            <input type="search" id="reviewSearch" data-i18n-placeholder="review_search_placeholder" placeholder="Name, group or source layer" />
+          </div>
           <div class="tab-panels-wrapper">
             <div class="tab-panel" role="tabpanel" aria-labelledby="tabColors" data-tab="colors" data-active="true" id="tabPanelColors">
               <div class="items" id="colorsItems"></div>
@@ -1029,6 +1162,12 @@
         <div class="step-panel" data-step="3" id="stepPanel3">
           <p class="summary-text" data-i18n="step3_desc">Choose what to create from the scanned tokens:</p>
 
+          <div id="creationPreview" class="summary-text" aria-live="polite"></div>
+          <div id="creationEmpty" class="summary-text hidden">
+            <p role="status" data-i18n="creation_empty"></p>
+            <button class="btn-ghost" id="emptyReviewButton" data-i18n="empty_review">Return to Review</button>
+          </div>
+          <div id="operationResults" class="summary-text" aria-live="polite"></div>
           <div class="target-grid">
             <label class="target-card">
               <input type="checkbox" name="actionTarget" value="variables" checked />
@@ -1057,6 +1196,8 @@
         <div class="step-panel" data-step="4" id="stepPanel4">
           <p class="summary-text" data-i18n="step4_desc">Generate design system documentation frames directly in your Figma canvas.</p>
           <div class="design-guide-panel" id="designGuidePanel"></div>
+          <div id="guideStatus" role="status" aria-live="polite" aria-atomic="true"></div>
+          <div id="guideResult" aria-live="polite"></div>
         </div>
 
       </div><!-- /content -->

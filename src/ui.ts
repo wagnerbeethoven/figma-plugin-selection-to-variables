@@ -1,10 +1,39 @@
+import { reconcileReview, matchesSearch, reviewGroupPath } from "./review";
+import { buildVariablePlan } from "./variable-plan";
+import { formatPlanError } from "./plan-errors";
+import { guideText } from "./guide-i18n";
+import { numericPurpose, type NamingMode, type TokenBinding } from "./naming";
+let nextRequestId = 0;
+const pendingRequests = new Set<number>();
+let activeScanRequestId: number | undefined;
+let scanRecoveryTimer: number | undefined;
+
+function finishScan(requestId = activeScanRequestId) {
+  if (requestId === undefined || requestId !== activeScanRequestId) return;
+  pendingRequests.delete(requestId);
+  activeScanRequestId = undefined;
+  if (scanRecoveryTimer !== undefined) window.clearTimeout(scanRecoveryTimer);
+  scanRecoveryTimer = undefined;
+  if (!pendingRequests.size) setBusy(false);
+}
 import { buildExportFilename, buildTokenTree } from "./export-tokens";
 import { type Locale, SUPPORTED_LOCALES, LOCALE_LABELS, t } from "./i18n";
+import {
+  buildGridStepName,
+  generateGridScale,
+  snapToScale,
+  type GridConfig,
+  type SnapMode,
+} from "./shared";
 
 declare const PLUGIN_VERSION: string;
 declare const PLUGIN_BUILD_DATE: string;
 
 type UiItem = {
+  suggestedName?: string;
+  changed?: boolean;
+  primitiveName: string;
+  bindings: TokenBinding[];
   id: string;
   include: boolean;
   group: "colors" | "texts" | "sizes";
@@ -18,6 +47,7 @@ type UiItem = {
 };
 
 type UiTextStyle = {
+  suggestedName?: string;
   key: string;
   name: string;
   occurrences: number;
@@ -34,6 +64,7 @@ type UiTextStyle = {
 };
 
 type UiColorStyle = {
+  suggestedName?: string;
   key: string;
   name: string;
   category: string;
@@ -43,6 +74,7 @@ type UiColorStyle = {
 };
 
 type UiEffectStyle = {
+  suggestedName?: string;
   key: string;
   name: string;
   category: string;
@@ -52,11 +84,17 @@ type UiEffectStyle = {
 };
 
 type UiPrefs = {
+  namingMode?: NamingMode;
   collectionName: string;
   modeName: string;
   repeatedOnly: boolean;
   autoScanSelection: boolean;
   locale: Locale;
+  gridEnabled?: boolean;
+  gridSnapMode?: SnapMode;
+  gridBaseUnit?: string; // raw <select> value: "4" | "8" | "10" | "__custom__"
+  gridCustomSteps?: string;
+  colorAliasEnabled?: boolean;
 };
 
 type UiCollectionOption = {
@@ -74,6 +112,22 @@ type UiTextStyleDiagnostics = {
 };
 
 // ── DOM refs ──────────────────────────────────────────────────────────────────
+let previewRequestId = 0;
+let previewValid = false;
+let previewEntryCount: number | undefined;
+let previewTimer: number | undefined;
+let previewRecoveryTimer: number | undefined;
+const searchEl = document.getElementById("reviewSearch") as HTMLInputElement;
+const previewEl = document.getElementById("creationPreview") as HTMLDivElement;
+const resultEl = document.getElementById("operationResults") as HTMLDivElement;
+const creationEmptyEl = document.getElementById("creationEmpty") as HTMLParagraphElement;
+const collapsedGroups = new Set<string>();
+const expandedGroups = new Set<string>();
+const groupCheckboxItems = new WeakMap<HTMLInputElement, readonly UiItem[]>();
+const itemCheckboxDrafts = new WeakMap<HTMLInputElement, UiItem>();
+const guideSections = new Set(["colors", "typography", "spacing", "radius", "effects"]);
+const guideStatusEl = document.getElementById("guideStatus") as HTMLDivElement;
+const guideResultEl = document.getElementById("guideResult") as HTMLDivElement;
 const colorsItemsEl = document.getElementById("colorsItems") as HTMLDivElement;
 const colorsStylesEl = document.getElementById("colorsStyles") as HTMLDivElement;
 const typographyItemsEl = document.getElementById("typographyItems") as HTMLDivElement;
@@ -89,6 +143,15 @@ const modeSelectEl = document.getElementById("modeSelect") as HTMLSelectElement;
 const newModeNameEl = document.getElementById("newModeName") as HTMLInputElement;
 const repeatedOnlyEl = document.getElementById("repeatedOnly") as HTMLInputElement;
 const autoScanSelectionEl = document.getElementById("autoScanSelection") as HTMLInputElement;
+const gridEnabledEl = document.getElementById("gridEnabled") as HTMLInputElement;
+const gridConfigRowEl = document.getElementById("gridConfigRow") as HTMLDivElement;
+const gridSnapModeSelectEl = document.getElementById("gridSnapModeSelect") as HTMLSelectElement;
+const gridBaseUnitFieldEl = document.getElementById("gridBaseUnitField") as HTMLDivElement;
+const gridBaseUnitSelectEl = document.getElementById("gridBaseUnitSelect") as HTMLSelectElement;
+const gridCustomStepsEl = document.getElementById("gridCustomSteps") as HTMLInputElement;
+const namingModeEl = document.getElementById("namingMode") as HTMLSelectElement;
+const namingHelpEl = document.getElementById("namingHelp") as HTMLParagraphElement;
+const colorAliasEnabledEl = document.getElementById("colorAliasEnabled") as HTMLInputElement;
 const exportButtonEl = document.getElementById("exportButton") as HTMLButtonElement;
 const scanButtonEl = document.getElementById("scanButton") as HTMLButtonElement;
 const createButtonEl = document.getElementById("createButton") as HTMLButtonElement;
@@ -139,7 +202,6 @@ const state: {
   selectedNodeTypes: string[];
   acceptedNodeTypes: string[];
   busy: boolean;
-  pendingCreateActions: number;
   toastTimer: number | null;
   forcedShowAll: boolean;
   isMaximized: boolean;
@@ -162,7 +224,6 @@ const state: {
   selectedNodeTypes: [],
   acceptedNodeTypes: [],
   busy: false,
-  pendingCreateActions: 0,
   toastTimer: null,
   forcedShowAll: false,
   isMaximized: false,
@@ -200,6 +261,7 @@ function setLocale(locale: Locale) {
   renderHowToUse(locale);
   syncAboutDate(locale);
   syncWindowToggleLabel();
+  syncNamingOptions();
   if (!state.busy) {
     scanButtonEl.textContent = t("btn_scan", locale);
     createButtonEl.textContent = t("btn_create", locale);
@@ -210,6 +272,7 @@ function setLocale(locale: Locale) {
 
 // Init locale select options
 SUPPORTED_LOCALES.forEach((loc) => {
+  if (Array.from(localeSelectEl.children).some(option => (option as HTMLOptionElement).value === loc)) return;
   const option = document.createElement("option");
   option.value = loc;
   option.textContent = LOCALE_LABELS[loc];
@@ -225,6 +288,10 @@ localeSelectEl.addEventListener("change", () => {
 function stepTo(n: 1 | 2 | 3 | 4) {
   state.currentStep = n;
   syncStepUI();
+  const panel = document.getElementById(`stepPanel${n}`);
+  panel?.setAttribute("tabindex", "-1");
+  panel?.focus();
+  if (n === 3) requestImpactPreview();
 }
 
 function hasResults(): boolean {
@@ -271,13 +338,13 @@ function syncStepUI() {
     }
 
     // Steps 2-3 locked until scan; step 4 locked until scan too
-    const locked = step > 1 && !hasResults();
+    const locked = state.busy || (step > 1 && !hasResults());
     if (locked) {
       el.setAttribute("aria-disabled", "true");
       el.setAttribute("tabindex", "-1");
     } else {
       el.removeAttribute("aria-disabled");
-      el.setAttribute("tabindex", step === 4 ? "0" : "0");
+      el.setAttribute("tabindex", state.busy ? "-1" : "0");
     }
   });
 
@@ -305,12 +372,11 @@ function syncStepUI() {
 
   // Update tab counts
   updateTabCounts();
+  renderDesignGuide();
 }
 
 function updateTabCounts() {
-  const visibleItems = repeatedOnlyEl.checked
-    ? state.items.filter((item) => item.occurrences > 1)
-    : state.items;
+  const visibleItems = state.items.filter(item => (!repeatedOnlyEl.checked || item.occurrences > 1) && matchesSearch(item, searchEl.value));
 
   const colorCount = visibleItems.filter((i) => i.group === "colors").length + state.colorStyles.length;
   const typographyCount = visibleItems.filter((i) => i.group === "texts").length + state.textStyles.length;
@@ -336,6 +402,7 @@ function setActiveTab(tab: ActiveTab) {
   tabPanelEls.forEach((panel) => {
     panel.dataset.active = panel.dataset.tab === tab ? "true" : "false";
   });
+  render();
 }
 
 // ── Event listeners ───────────────────────────────────────────────────────────
@@ -354,6 +421,7 @@ backButtonEl.addEventListener("click", () => {
 // Step indicator navigation
 [step1IndicatorEl, step2IndicatorEl, step3IndicatorEl, step4IndicatorEl].forEach((el) => {
   const activate = () => {
+    if (state.busy) return;
     const step = Number(el.dataset.step) as 1 | 2 | 3 | 4;
     if (step === 1 || hasResults()) {
       stepTo(step);
@@ -400,23 +468,26 @@ tabButtonEls.forEach((btn, index) => {
 scanButtonEl.addEventListener("click", () => {
   setBusy(true, "scan", t("backend_scanning", state.locale));
   summaryEl.textContent = "";
-  sendPluginMessage({ type: "scan-selection", locale: state.locale });
+  sendPluginMessage({ type: "scan-selection", locale: state.locale, namingMode: namingModeEl.value });
 });
 
 generateButtonEl.addEventListener("click", () => {
-  const colorItems = state.items
-    .filter((i) => i.group === "colors" && i.include)
-    .map((i) => ({ name: i.name, value: i.value as { r: number; g: number; b: number; a: number } }));
+  let guideItems;
+  try { guideItems = getGuideItems(); }
+  catch (error) { showToast("error", formatPlanError(error, state.locale)); return; }
+  guideResultEl.replaceChildren();
+  guideStatusEl.textContent = guideText("fonts", state.locale);
+  setBusy(true);
+  const colorItems = guideItems.filter(i => i.group === "colors" && guideSections.has("colors"));
 
-  const sizeItems = state.items
-    .filter((i) => i.group === "sizes" && i.include)
-    .map((i) => ({ name: i.name, value: i.value as number, category: i.category }));
+  const sizeItems = guideItems.filter(i => i.group === "sizes" && guideSections.has(numericPurpose(i.category) === "radius" ? "radius" : "spacing"));
 
   sendPluginMessage({
     type: "generate-design-system",
+    locale: state.locale,
     colorItems,
-    colorStyles: state.colorStyles.filter((s) => s.include).map((s) => ({ name: s.name, value: s.value })),
-    textStyles: state.textStyles.filter((s) => s.include).map((s) => ({
+    colorStyles: state.colorStyles.filter((s) => s.include && guideSections.has("colors")).map((s) => ({ name: s.name, value: s.value })),
+    textStyles: state.textStyles.filter((s) => s.include && guideSections.has("typography")).map((s) => ({
       name: s.name,
       signature: {
         fontName: s.signature.fontName,
@@ -425,13 +496,71 @@ generateButtonEl.addEventListener("click", () => {
       }
     })),
     sizeItems,
-    effectStyles: state.effectStyles.filter((s) => s.include).map((s) => ({ name: s.name, effects: s.effects }))
+    effectStyles: state.effectStyles.filter((s) => s.include && guideSections.has("effects")).map((s) => ({ name: s.name, effects: s.effects }))
   });
 });
+
+function getGuideItems() {
+  const byId = new Map(state.items.map(item => [item.id, item]));
+  return buildVariablePlan(state.items.filter(i => (i.group === "colors" && guideSections.has("colors")) || (i.group === "sizes" && ["spacing", "radius"].includes(numericPurpose(i.category)) && guideSections.has(numericPurpose(i.category)))), {
+    namingMode: namingModeEl.value as NamingMode, gridConfig: getGridConfig(), colorAliasEnabled: getColorAliasEnabled()
+  }, [], []).map(entry => ({ ...entry.item, group: byId.get(entry.item.id)!.group, category: entry.item.category ?? "", name: entry.name, value: entry.value, primitiveName: entry.rootName }));
+}
+
+function renderDesignGuide() {
+  if (state.currentStep !== 4) return;
+  const focusedId = designGuidePanelEl.contains(document.activeElement) ? document.activeElement?.id : undefined;
+  const previewOpen = designGuidePanelEl.querySelector<HTMLDetailsElement>("details")?.open ?? false;
+  designGuidePanelEl.replaceChildren();
+  const note = document.createElement("p"); note.className = "summary-text"; note.textContent = t("guide_note", state.locale); designGuidePanelEl.append(note);
+  let items: ReturnType<typeof getGuideItems> = [];
+  let valid = true;
+  try { items = getGuideItems(); }
+  catch (error) { note.textContent = t("guide_invalid", state.locale) + " " + formatPlanError(error, state.locale); valid = false; }
+  const reviewed = state.items.filter(i => i.include);
+  const counts: Record<string, number> = {
+    colors: reviewed.filter(i => i.group === "colors").length + state.colorStyles.filter(i => i.include).length,
+    typography: state.textStyles.filter(i => i.include).length,
+    spacing: reviewed.filter(i => i.group === "sizes" && numericPurpose(i.category) === "spacing").length,
+    radius: reviewed.filter(i => i.group === "sizes" && numericPurpose(i.category) === "radius").length,
+    effects: state.effectStyles.filter(i => i.include).length
+  };
+  for (const [section, count] of Object.entries(counts)) {
+    const label = document.createElement("label"); label.className = "toggle";
+    const checkbox = document.createElement("input"); checkbox.type = "checkbox"; checkbox.checked = guideSections.has(section); checkbox.disabled = state.busy || count === 0;
+    checkbox.id = `guide-section-${section}`;
+    checkbox.addEventListener("change", () => { if (checkbox.checked) guideSections.add(section); else guideSections.delete(section); renderDesignGuide(); });
+    label.append(checkbox, document.createTextNode(`${t("guide_" + section, state.locale)} (${count})`)); designGuidePanelEl.append(label);
+  }
+  const details = document.createElement("details"), summary = document.createElement("summary"); summary.textContent = t("guide_preview", state.locale); details.append(summary);
+  details.id = "guide-preview";
+  const list = document.createElement("div");
+  let populated = false;
+  details.addEventListener("toggle", () => {
+  if (!details.open || populated) return;
+  populated = true;
+  const rows: string[] = [];
+  for (const item of items.filter(i => guideSections.has(i.group === "colors" ? "colors" : numericPurpose(i.category)))) {
+    rows.push(`${item.name}${item.primitiveName ? " → " + item.primitiveName : ""}: ${typeof item.value === "number" ? item.value + "px" : JSON.stringify(item.value)}`);
+  }
+  for (const [section, styles] of [["colors", state.colorStyles], ["typography", state.textStyles], ["effects", state.effectStyles]] as const) {
+    if (!guideSections.has(section)) continue;
+    for (const style of styles.filter(s => s.include)) {
+      rows.push(style.name);
+    }
+  }
+  renderPagedList(rows, list, text => { const li = document.createElement("li"); li.textContent = text; return li; }, "ul", 100);
+  });
+  details.append(list); designGuidePanelEl.append(details);
+  details.open = previewOpen;
+  if (focusedId) document.getElementById(focusedId)?.focus();
+  generateButtonEl.disabled = state.busy || !valid || !Object.entries(counts).some(([section, count]) => guideSections.has(section) && count > 0);
+}
 
 createButtonEl.addEventListener("click", () => {
   requestSelectedCreation(false);
 });
+document.getElementById("emptyReviewButton")!.addEventListener("click", () => { if (!state.busy) stepTo(2); });
 
 createApplyButtonEl.addEventListener("click", () => {
   requestSelectedCreation(true);
@@ -439,7 +568,15 @@ createApplyButtonEl.addEventListener("click", () => {
 
 exportButtonEl.addEventListener("click", () => {
   persistPrefs();
-  const exportItems = state.items.filter((item) => item.include);
+  const exportItems = state.items.filter((item) => item.include).map(item => {
+    const alias = computeAliasPreview(item);
+    let value = item.value;
+    if (item.type === "FLOAT" && numericPurpose(item.category) === "spacing" && getGridConfig().enabled) {
+      const config = getGridConfig();
+      value = config.snapMode === "exact" ? Number(item.value) : snapToScale(Number(item.value), generateGridScale(config.baseUnit, config.customSteps));
+    }
+    return { ...item, value, primitiveName: alias ?? item.name };
+  });
 
   if (exportItems.length === 0) {
     showToast("warning", t("toast_no_export", state.locale));
@@ -453,8 +590,11 @@ exportButtonEl.addEventListener("click", () => {
       exportedAt: new Date().toISOString(),
       total: exportItems.length
     },
-    tokens: buildTokenTree(exportItems)
+    tokens: {} as ReturnType<typeof buildTokenTree>
   };
+
+  try { payload.tokens = buildTokenTree(exportItems); }
+  catch (error) { showToast("error", error instanceof Error ? error.message : String(error)); return; }
 
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
   const url = URL.createObjectURL(blob);
@@ -486,23 +626,81 @@ window.addEventListener("message", (event: MessageEvent) => {
     return;
   }
 
+  if (message.type === "guide-progress") {
+    if (!pendingRequests.has(message.requestId)) return;
+    guideStatusEl.textContent = message.message; return;
+  }
+  if (message.type === "guide-summary") {
+    if (!pendingRequests.has(message.requestId)) return;
+    guideStatusEl.textContent = "";
+    const summary = document.createElement("p"); summary.textContent = guideText(message.failed ? "failed" : "result", state.locale, { count: message.count }); guideResultEl.append(summary);
+    if (Array.isArray(message.missingFonts) && message.missingFonts.length) {
+      const title = document.createElement("p"); title.textContent = guideText("missing", state.locale); guideResultEl.append(title);
+      const list = document.createElement("ul");
+      for (const font of message.missingFonts) { const li = document.createElement("li"); li.textContent = font; list.append(li); }
+      guideResultEl.append(list);
+    }
+    return;
+  }
+
+  if (message.type === "creation-preview") {
+    if (message.requestId !== previewRequestId) return;
+    clearPreviewRecovery();
+    previewValid = !message.error;
+    previewEntryCount = message.error ? undefined : message.entries.length;
+    previewEl.replaceChildren();
+    if (message.error) { showPreviewRecovery(formatPlanError(message.errorDetail ?? message.error, state.locale)); }
+    else {
+      const entries = message.entries as Array<{name:string;action:string;primitive?:string}>;
+      const counts = { create: 0, reuse: 0, update: 0 };
+      entries.forEach(entry => { counts[entry.action as keyof typeof counts]++; });
+      const summary = document.createElement("p");
+      summary.textContent = t("preview_counts", state.locale, counts); previewEl.append(summary);
+      const details = document.createElement("details");
+      const title = document.createElement("summary"); title.textContent = t("preview_details", state.locale); details.append(title);
+      const list = document.createElement("div");
+      let populated = false;
+      details.addEventListener("toggle", () => {
+        if (!details.open || populated) return;
+        populated = true;
+        renderPagedList(entries, list, entry => { const li = document.createElement("li"); li.textContent = `${t("preview_" + entry.action, state.locale)}: ${entry.name}${entry.primitive ? " → " + entry.primitive : ""}`; return li; }, "ul", 100);
+      });
+      details.append(list); previewEl.append(details);
+    }
+    syncCreateActions(); return;
+  }
+  if (message.type === "creation-summary") {
+    const p = document.createElement("p"); p.textContent = t("result_counts", state.locale, message); resultEl.append(p); return;
+  }
+  if (message.type === "operation-complete") {
+    if (message.requestId === activeScanRequestId) finishScan(message.requestId);
+    if (!pendingRequests.has(message.requestId)) return;
+    if (Array.isArray(message.failures) && message.failures.length) {
+      const details = document.createElement("details"); details.open = true;
+      const title = document.createElement("summary"); title.textContent = t("application_failures", state.locale, {count:message.failures.length}); details.append(title);
+      const list = document.createElement("ul");
+      message.failures.forEach((failure: {target:string;field:string;reason:string}) => {const li=document.createElement("li");li.textContent=`${failure.target} · ${failure.field}: ${failure.reason}`;list.append(li);});
+      details.append(list); resultEl.append(details);
+    }
+    pendingRequests.delete(message.requestId);
+    if (!pendingRequests.size) { setBusy(false); scheduleImpactPreview(); }
+    return;
+  }
+
   if (message.type === "scan-result") {
-    setBusy(false);
+    // A scan response is itself proof that the read-only operation has ended.
+    // The fallback also supports a running backend from an older plugin build.
+    finishScan(typeof message.requestId === "number" ? message.requestId : activeScanRequestId);
     const hasRepeatedItems = message.repeatedCount > 0;
     state.forcedShowAll = !hasRepeatedItems;
-    state.items = message.items.map((item: UiItem) => ({
-      ...item,
-      include: hasRepeatedItems ? item.occurrences > 1 : true
-    }));
-    state.colorStyles = Array.isArray(message.colorStyles)
-      ? message.colorStyles.map((s: UiColorStyle) => ({ ...s, include: true }))
-      : [];
-    state.effectStyles = Array.isArray(message.effectStyles)
-      ? message.effectStyles.map((s: UiEffectStyle) => ({ ...s, include: true }))
-      : [];
-    state.textStyles = Array.isArray(message.textStyles)
-      ? message.textStyles.map((s: UiTextStyle) => ({ ...s, include: true }))
-      : [];
+    const reviewKey = (item: UiItem) => item.bindings?.map(binding => [binding.nodeId, binding.field, binding.paintIndex ?? ""].join(":")).sort().join("|") || item.id;
+    state.items = reconcileReview(message.items as UiItem[], state.items, reviewKey);
+    state.colorStyles = reconcileReview(Array.isArray(message.colorStyles) ? message.colorStyles : [], state.colorStyles, (item: UiColorStyle) => item.key);
+    state.effectStyles = reconcileReview(Array.isArray(message.effectStyles) ? message.effectStyles : [], state.effectStyles, (item: UiEffectStyle) => item.key);
+    state.textStyles = reconcileReview(Array.isArray(message.textStyles) ? message.textStyles : [], state.textStyles, (item: UiTextStyle) => item.key);
+    const changedCount = state.items.filter(item => item.changed).length;
+    if (changedCount) showToast("warning", t("review_changed", state.locale, {count:changedCount}));
+    scheduleImpactPreview();
     state.textStyleDiagnostics = message.textStyleDiagnostics ?? state.textStyleDiagnostics;
     state.selectionCount = message.selectionCount;
     state.repeatedCount = message.repeatedCount;
@@ -579,19 +777,20 @@ window.addEventListener("message", (event: MessageEvent) => {
   }
 
   if (message.type === "action-feedback") {
-    if (message.level !== "info") {
-      state.pendingCreateActions = Math.max(0, state.pendingCreateActions - 1);
-      if (state.pendingCreateActions === 0) {
-        setBusy(false);
-      }
-    } else if (state.busy) {
-      statusTextEl.textContent = message.message as string;
-    }
+    if (message.level === "error" && state.currentStep === 4) { const p = document.createElement("p"); p.textContent = message.message; guideResultEl.append(p); }
+    if (message.level === "error") { const p=document.createElement("p");p.textContent=message.message;resultEl.append(p); }
+    if (state.busy) statusTextEl.textContent = message.message as string;
     showToast(message.level as ToastLevel, message.message as string);
     if (message.level === "error") {
       statusTextEl.textContent = t("status_something_wrong", state.locale);
     }
   }
+});
+
+let searchRenderTimer: number | undefined;
+searchEl.addEventListener("input", () => {
+  if (searchRenderTimer !== undefined) window.clearTimeout(searchRenderTimer);
+  searchRenderTimer = window.setTimeout(() => { searchRenderTimer = undefined; render(); }, 180);
 });
 
 // ── Pref listeners ────────────────────────────────────────────────────────────
@@ -617,8 +816,50 @@ modeSelectEl.addEventListener("change", () => {
 
 newModeNameEl.addEventListener("change", persistPrefs);
 
+gridEnabledEl.addEventListener("change", () => {
+  updateGridConfigVisibility();
+  persistPrefs();
+  render();
+});
+
+gridSnapModeSelectEl.addEventListener("change", () => {
+  updateGridBaseUnitVisibility();
+  persistPrefs();
+  render();
+});
+
+gridBaseUnitSelectEl.addEventListener("change", () => {
+  updateGridCustomStepsVisibility();
+  persistPrefs();
+  render();
+});
+
+gridCustomStepsEl.addEventListener("change", () => {
+  persistPrefs();
+  render();
+});
+
+function syncNamingOptions() {
+  const semantic = namingModeEl.value === "semantic";
+  colorAliasEnabledEl.disabled = semantic;
+  namingHelpEl.textContent = t(semantic ? "naming_semantic_help" : "naming_primitive_help", state.locale);
+}
+namingModeEl.addEventListener("change", () => {
+  syncNamingOptions(); persistPrefs();
+  if (hasResults()) {
+    setBusy(true, "scan");
+    sendPluginMessage({ type: "scan-selection", locale: state.locale, namingMode: namingModeEl.value });
+  }
+});
+syncNamingOptions();
+
+colorAliasEnabledEl.addEventListener("change", () => {
+  persistPrefs();
+  render();
+});
+
 actionTargetEls.forEach((input) => {
-  input.addEventListener("change", syncCreateActions);
+  input.addEventListener("change", () => { syncCreateActions(); scheduleImpactPreview(); });
 });
 
 // ── About dialog ──────────────────────────────────────────────────────────────
@@ -643,14 +884,14 @@ syncAboutDate(state.locale);
 function renderWhatsNew(locale: Locale) {
   whatsNewSummaryEl.textContent = t("whats_new_title", locale, { version: PLUGIN_VERSION });
   const items = [
-    "whats_new_design_guide",
-    "whats_new_tabs",
-    "whats_new_4_groups",
-    "whats_new_no_duplicates",
-    "whats_new_checkboxes",
-    "whats_new_ds_frames",
-    "whats_new_i18n",
-    "whats_new_a11y",
+    "release_naming",
+    "release_review",
+    "release_preview",
+    "release_guide",
+    "release_results",
+    "release_defaults",
+    "release_theme",
+    "release_keyboard",
   ];
   whatsNewListEl.innerHTML = items
     .map((key) => `<li>${escapeHtml(t(key, locale))}</li>`)
@@ -702,6 +943,9 @@ localeSelectEl.value = state.locale;
 applyTranslations(state.locale);
 renderWhatsNew(state.locale);
 renderHowToUse(state.locale);
+// Every new session starts with the default destination. Populate immediately,
+// then preserve the user's current choice when Figma returns its collections.
+renderCollectionOptions();
 sendPluginMessage({ type: "load-prefs" });
 syncWindowToggleLabel();
 syncCreateActions();
@@ -709,6 +953,8 @@ syncStepUI();
 
 // ── Render ────────────────────────────────────────────────────────────────────
 function render() {
+  if (searchRenderTimer !== undefined) window.clearTimeout(searchRenderTimer);
+  searchRenderTimer = undefined;
   renderTextStyleDiagnostics();
   updateTabCounts();
 
@@ -729,9 +975,10 @@ function render() {
     return;
   }
 
-  const visibleItems = repeatedOnlyEl.checked
+  const reviewedItems = repeatedOnlyEl.checked
     ? state.items.filter((item) => item.occurrences > 1)
     : state.items;
+  const visibleItems = reviewedItems.filter(item => matchesSearch(item, searchEl.value));
 
   const counts = visibleItems.reduce<Record<string, number>>((acc, item) => {
     acc[item.group] = (acc[item.group] || 0) + 1;
@@ -757,29 +1004,29 @@ function render() {
 
   // ── Colors tab ──
   colorsItemsEl.innerHTML = "";
-  if (grouped.colors.length > 0) {
+  if (state.activeTab === "colors" && grouped.colors.length > 0) {
     renderGroupInto("colors", grouped.colors, colorsItemsEl);
   } else {
     colorsItemsEl.innerHTML = `<p class="empty">${t("empty_colors", loc)}</p>`;
   }
   colorsStylesEl.innerHTML = "";
-  state.colorStyles.forEach((item) => colorsStylesEl.appendChild(buildColorStyleCard(item)));
+  if (state.activeTab === "colors") renderPagedList(state.colorStyles.filter(item => matchesSearch(item, searchEl.value)), colorsStylesEl, buildColorStyleCard);
 
   // ── Typography tab ──
   typographyItemsEl.innerHTML = "";
-  if (grouped.texts.length > 0) {
+  if (state.activeTab === "typography" && grouped.texts.length > 0) {
     renderGroupInto("texts", grouped.texts, typographyItemsEl);
   }
   typographyStylesEl.innerHTML = "";
-  if (state.textStyles.length > 0) {
-    state.textStyles.forEach((item) => typographyStylesEl.appendChild(buildTextStyleCard(item)));
+  if (state.activeTab === "typography" && state.textStyles.length > 0) {
+    renderPagedList(state.textStyles.filter(item => matchesSearch(item, searchEl.value)), typographyStylesEl, buildTextStyleCard);
   } else if (grouped.texts.length === 0) {
     typographyItemsEl.innerHTML = `<p class="empty">${t("empty_typography", loc)}</p>`;
   }
 
   // ── Sizes tab ──
   sizesItemsEl.innerHTML = "";
-  if (grouped.sizes.length > 0) {
+  if (state.activeTab === "sizes" && grouped.sizes.length > 0) {
     renderGroupInto("sizes", grouped.sizes, sizesItemsEl);
   } else {
     sizesItemsEl.innerHTML = `<p class="empty">${t("empty_sizes", loc)}</p>`;
@@ -787,26 +1034,62 @@ function render() {
 
   // ── Effects tab ──
   effectsStylesEl.innerHTML = "";
-  if (state.effectStyles.length > 0) {
-    state.effectStyles.forEach((item) => effectsStylesEl.appendChild(buildEffectStyleCard(item)));
+  if (state.activeTab === "effects" && state.effectStyles.length > 0) {
+    renderPagedList(state.effectStyles.filter(item => matchesSearch(item, searchEl.value)), effectsStylesEl, buildEffectStyleCard);
   } else {
     effectsStylesEl.innerHTML = `<p class="empty">${t("empty_effects", loc)}</p>`;
   }
 
+  if (searchEl.value.trim()) {
+    const tokenGroup = state.activeTab === "typography" ? "texts" : state.activeTab;
+    const styles = state.activeTab === "colors" ? state.colorStyles : state.activeTab === "typography" ? state.textStyles : state.activeTab === "effects" ? state.effectStyles : [];
+    const found = visibleItems.some(item => item.group === tokenGroup) || styles.some(item => matchesSearch(item, searchEl.value));
+    if (!found) {
+      const container = state.activeTab === "colors" ? colorsItemsEl : state.activeTab === "typography" ? typographyItemsEl : state.activeTab === "sizes" ? sizesItemsEl : effectsStylesEl;
+      const empty = document.createElement("p"); empty.className = "empty"; empty.textContent = t("search_empty", loc);
+      container.replaceChildren(empty);
+    }
+  }
   syncStepUI();
+}
+
+function renderPagedList<T>(items: T[], container: HTMLElement, build: (item: T) => HTMLElement, tag = "div", pageSize = 50) {
+  let page = 0;
+  const draw = (focusDirection?: string) => {
+    container.replaceChildren();
+    const list = document.createElement(tag); list.className = "paged-items";
+    const start = page * pageSize;
+    for (const item of items.slice(start, start + pageSize)) list.append(build(item));
+    container.append(list);
+    if (items.length <= pageSize) return;
+    const nav = document.createElement("nav"); nav.className = "list-pagination"; nav.setAttribute("aria-label", t("list_pages", state.locale));
+    const status = document.createElement("span"); status.setAttribute("role", "status"); status.setAttribute("tabindex", "-1"); status.textContent = t("list_range", state.locale, { start: start + 1, end: Math.min(start + pageSize, items.length), total: items.length });
+    const previous = document.createElement("button"), next = document.createElement("button");
+    previous.className = next.className = "btn-ghost";
+    previous.textContent = t("list_previous", state.locale); next.textContent = t("list_next", state.locale);
+    previous.disabled = page === 0; next.disabled = start + pageSize >= items.length;
+    previous.addEventListener("click", () => { if (page > 0) { page--; draw("previous"); } });
+    next.addEventListener("click", () => { if (start + pageSize < items.length) { page++; draw("next"); } });
+    nav.append(previous, status, next); container.append(nav);
+    if (focusDirection) { const button = focusDirection === "next" ? next : previous; (button.disabled ? status : button).focus(); }
+  };
+  draw();
 }
 
 // ── Group render ──────────────────────────────────────────────────────────────
 function renderGroupInto(groupKey: "colors" | "texts" | "sizes", items: UiItem[], container: HTMLDivElement) {
+  const groups = new Map<string, UiItem[]>();
+  for (const item of items) { const path = reviewGroupPath(item.name); if (!groups.has(path)) groups.set(path, []); groups.get(path)!.push(item); }
+  for (const [path, children] of [...groups].sort(([a],[b])=>a.localeCompare(b))) renderPathGroup(groupKey, children, container, path);
+}
+
+function renderPathGroup(groupKey: "colors" | "texts" | "sizes", items: UiItem[], container: HTMLDivElement, path: string) {
   if (items.length === 0) return;
 
-  const titleMap: Record<"colors" | "texts" | "sizes", string> = {
-    colors: t("group_colors", state.locale),
-    texts: t("group_texts", state.locale),
-    sizes: t("group_sizes", state.locale),
-  };
-  const title = titleMap[groupKey];
-  const bodyId = `group-body-${groupKey}`;
+  const title = path;
+  const nested = path !== reviewGroupPath(items[0].name);
+  if (nested && !expandedGroups.has(path)) collapsedGroups.add(path);
+  const bodyId = `group-body-${groupKey}-${encodeURIComponent(path)}`;
 
   const section = document.createElement("div");
   section.className = "group-section";
@@ -815,28 +1098,68 @@ function renderGroupInto(groupKey: "colors" | "texts" | "sizes", items: UiItem[]
   header.className = "group-header";
   header.setAttribute("role", "button");
   header.setAttribute("tabindex", "0");
-  header.setAttribute("aria-expanded", "true");
+  header.setAttribute("aria-expanded", String(!collapsedGroups.has(path)));
   header.setAttribute("aria-controls", bodyId);
-  header.innerHTML = `<span>${escapeHtml(title)}</span><span style="font-weight:400;font-size:10px;" aria-hidden="true">${items.length}</span>`;
+  header.innerHTML = `<span>${escapeHtml(title)}</span><span style="font-weight:400;font-size:12px;font-variant-numeric:tabular-nums;" aria-hidden="true">${items.length}</span>`;
 
   const body = document.createElement("div");
   body.className = "group-body";
   body.id = bodyId;
+  body.classList.toggle("collapsed", collapsedGroups.has(path));
 
   const toggle = () => {
     const collapsed = body.classList.toggle("collapsed");
     header.setAttribute("aria-expanded", String(!collapsed));
+    if (collapsed) { collapsedGroups.add(path); expandedGroups.delete(path); }
+    else { collapsedGroups.delete(path); expandedGroups.add(path); populate(); }
   };
   header.addEventListener("click", toggle);
   header.addEventListener("keydown", (e: KeyboardEvent) => {
     if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(); }
   });
 
-  items.forEach((item) => body.appendChild(buildItemCard(item)));
+  const select = document.createElement("input"); select.type = "checkbox";
+  groupCheckboxItems.set(select, items);
+  select.checked = items.every(item => item.include); select.indeterminate = !select.checked && items.some(item => item.include);
+  select.setAttribute("aria-label", t("select_group", state.locale) + ": " + path);
+  select.addEventListener("change", () => { items.forEach(item => item.include = select.checked); syncReviewCheckboxes(); scheduleImpactPreview(); });
+  const selectLabel = document.createElement("label"); selectLabel.className = "toggle"; selectLabel.append(select, document.createTextNode(t("select_group", state.locale))); body.append(selectLabel);
+  let populated = false;
+  const populate = () => {
+  if (populated) return;
+  populated = true;
+  const depth = path.split("/").length;
+  const children = new Map<string, UiItem[]>();
+  const leaves: UiItem[] = [];
+  for (const item of items) {
+    const parts = item.name.split("/");
+    if (parts.length <= depth + 1) leaves.push(item);
+    else { const nextPath = parts.slice(0, depth + 1).join("/"); if (!children.has(nextPath)) children.set(nextPath, []); children.get(nextPath)!.push(item); }
+  }
+  if (leaves.length) {
+    const cards = document.createElement("div");
+    renderPagedList(leaves, cards, buildItemCard);
+    body.append(cards);
+  }
+  for (const [nextPath, childItems] of [...children].sort(([a], [b]) => a.localeCompare(b))) renderPathGroup(groupKey, childItems, body, nextPath);
+  };
+  if (!collapsedGroups.has(path)) populate();
 
   section.appendChild(header);
   section.appendChild(body);
   container.appendChild(section);
+}
+
+function syncReviewCheckboxes() {
+  document.querySelectorAll<HTMLInputElement>("input").forEach(input => {
+    const group = groupCheckboxItems.get(input);
+    if (group) {
+      input.checked = group.every(item => item.include);
+      input.indeterminate = !input.checked && group.some(item => item.include);
+    }
+    const item = itemCheckboxDrafts.get(input);
+    if (item) input.checked = item.include;
+  });
 }
 
 // ── Card builders ─────────────────────────────────────────────────────────────
@@ -858,6 +1181,10 @@ function buildItemCard(item: UiItem) {
   const badgeClass = `badge-${item.group}`;
   const loc = state.locale;
   const groupLabel = escapeHtml(t(`group_${item.group}`, loc));
+  const aliasTarget = computeAliasPreview(item);
+  const aliasBadge = aliasTarget
+    ? `<span class="badge badge-alias">${escapeHtml(t("badge_will_alias", loc))} ${escapeHtml(aliasTarget)}</span>`
+    : "";
 
   const nameInput = document.createElement("input");
   nameInput.className = "item-name-input";
@@ -867,15 +1194,20 @@ function buildItemCard(item: UiItem) {
   const checkbox = document.createElement("input");
   checkbox.type = "checkbox";
   checkbox.checked = item.include;
-  checkbox.setAttribute("aria-label", t("checkbox_include", loc));
+  checkbox.setAttribute("aria-label", `${t("checkbox_include", loc)}: ${item.name}`);
+  itemCheckboxDrafts.set(checkbox, item);
   checkbox.style.cssText = "width:14px;height:14px;padding:0;cursor:pointer;";
 
   nameInput.addEventListener("input", (e: Event) => {
     item.name = (e.target as HTMLInputElement).value;
+    scheduleImpactPreview();
+    checkbox.setAttribute("aria-label", `${t("checkbox_include", state.locale)}: ${item.name}`);
   });
 
   checkbox.addEventListener("change", (e: Event) => {
     item.include = (e.target as HTMLInputElement).checked;
+    syncReviewCheckboxes();
+    scheduleImpactPreview();
   });
 
   wrapper.innerHTML = `
@@ -888,8 +1220,10 @@ function buildItemCard(item: UiItem) {
     </div>
     <div class="item-meta">
       <span class="badge ${badgeClass}">${groupLabel}</span>
+      ${item.changed ? `<span class="badge">${escapeHtml(t("value_changed", loc))}</span>` : ""}
       <span class="badge">${escapeHtml(item.category)}</span>
-      <span style="font-size:11px;color:var(--figma-color-text-secondary);">${escapeHtml(sourceSummary)}</span>
+      ${aliasBadge}
+      <span style="font-size:12px;color:var(--figma-color-text-secondary);">${escapeHtml(sourceSummary)}</span>
     </div>
   `;
 
@@ -918,22 +1252,24 @@ function buildTextStyleCard(item: UiTextStyle) {
     <div class="item-meta">
       <span class="badge badge-style">${escapeHtml(t("badge_text_style", state.locale).toUpperCase())}</span>
       <span class="badge">${escapeHtml(family)}</span>
-      <span style="font-size:11px;color:var(--figma-color-text-secondary);">${escapeHtml(style)}</span>
+      <span style="font-size:12px;color:var(--figma-color-text-secondary);">${escapeHtml(style)}</span>
     </div>
   `;
 
   const input = wrapper.querySelector(".item-name-input") as HTMLInputElement;
   input.addEventListener("input", (e: Event) => {
     item.name = (e.target as HTMLInputElement).value;
+    checkbox.setAttribute("aria-label", `${t("checkbox_include", state.locale)}: ${item.name}`);
   });
 
   const checkbox = document.createElement("input");
   checkbox.type = "checkbox";
   checkbox.checked = item.include;
-  checkbox.setAttribute("aria-label", t("checkbox_include", state.locale));
+  checkbox.setAttribute("aria-label", `${t("checkbox_include", state.locale)}: ${item.name}`);
   checkbox.style.cssText = "width:14px;height:14px;padding:0;cursor:pointer;";
   checkbox.addEventListener("change", (e: Event) => {
     item.include = (e.target as HTMLInputElement).checked;
+    syncCreateActions();
   });
   const mainEl = wrapper.querySelector(".item-main") as HTMLDivElement;
   mainEl.appendChild(checkbox);
@@ -964,15 +1300,17 @@ function buildColorStyleCard(item: UiColorStyle) {
   const input = wrapper.querySelector(".item-name-input") as HTMLInputElement;
   input.addEventListener("input", (e: Event) => {
     item.name = (e.target as HTMLInputElement).value;
+    checkbox.setAttribute("aria-label", `${t("checkbox_include", state.locale)}: ${item.name}`);
   });
 
   const checkbox = document.createElement("input");
   checkbox.type = "checkbox";
   checkbox.checked = item.include;
-  checkbox.setAttribute("aria-label", t("checkbox_include", state.locale));
+  checkbox.setAttribute("aria-label", `${t("checkbox_include", state.locale)}: ${item.name}`);
   checkbox.style.cssText = "width:14px;height:14px;padding:0;cursor:pointer;";
   checkbox.addEventListener("change", (e: Event) => {
     item.include = (e.target as HTMLInputElement).checked;
+    syncCreateActions();
   });
   const mainEl = wrapper.querySelector(".item-main") as HTMLDivElement;
   mainEl.appendChild(checkbox);
@@ -1002,15 +1340,17 @@ function buildEffectStyleCard(item: UiEffectStyle) {
   const input = wrapper.querySelector(".item-name-input") as HTMLInputElement;
   input.addEventListener("input", (e: Event) => {
     item.name = (e.target as HTMLInputElement).value;
+    checkbox.setAttribute("aria-label", `${t("checkbox_include", state.locale)}: ${item.name}`);
   });
 
   const checkbox = document.createElement("input");
   checkbox.type = "checkbox";
   checkbox.checked = item.include;
-  checkbox.setAttribute("aria-label", t("checkbox_include", state.locale));
+  checkbox.setAttribute("aria-label", `${t("checkbox_include", state.locale)}: ${item.name}`);
   checkbox.style.cssText = "width:14px;height:14px;padding:0;cursor:pointer;";
   checkbox.addEventListener("change", (e: Event) => {
     item.include = (e.target as HTMLInputElement).checked;
+    syncCreateActions();
   });
   const mainEl = wrapper.querySelector(".item-main") as HTMLDivElement;
   mainEl.appendChild(checkbox);
@@ -1030,6 +1370,7 @@ function groupItemsByType(items: UiItem[]) {
 }
 
 function persistPrefs() {
+  scheduleImpactPreview();
   sendPluginMessage({
     type: "save-prefs",
     prefs: {
@@ -1037,25 +1378,37 @@ function persistPrefs() {
       modeName: getModeName(),
       repeatedOnly: repeatedOnlyEl.checked,
       autoScanSelection: autoScanSelectionEl.checked,
-      locale: state.locale
+      locale: state.locale,
+      namingMode: namingModeEl.value as NamingMode,
+      gridEnabled: gridEnabledEl.checked,
+      gridSnapMode: (gridSnapModeSelectEl.value === "exact" ? "exact" : "grid") as SnapMode,
+      gridBaseUnit: gridBaseUnitSelectEl.value,
+      gridCustomSteps: gridCustomStepsEl.value,
+      colorAliasEnabled: colorAliasEnabledEl.checked
     } as UiPrefs
   });
 }
 
 function setBusy(busy: boolean, action: "scan" | "create" | "create-apply" | null = null, label?: string) {
   state.busy = busy;
+  document.querySelector(".content")?.setAttribute("aria-busy", String(busy));
+  syncStepUI();
 
   scanButtonEl.disabled = busy;
   createButtonEl.disabled = busy;
   createApplyButtonEl.disabled = busy;
   exportButtonEl.disabled = busy;
   generateButtonEl.disabled = busy || !hasResults();
+  renderDesignGuide();
+  namingModeEl.disabled = busy;
   actionTargetEls.forEach((input) => { input.disabled = busy; });
 
   const loc = state.locale;
   scanButtonEl.dataset.loading = busy && action === "scan" ? "true" : "false";
   createButtonEl.dataset.loading = busy && action === "create" ? "true" : "false";
   createApplyButtonEl.dataset.loading = busy && action === "create-apply" ? "true" : "false";
+  generateButtonEl.dataset.loading = busy && state.currentStep === 4 ? "true" : "false";
+  generateButtonEl.textContent = t(busy && state.currentStep === 4 ? "btn_generate_loading" : "btn_generate", loc);
 
   scanButtonEl.textContent = busy && action === "scan" ? t("btn_scan_loading", loc) : t("btn_scan", loc);
   createButtonEl.textContent = busy && action === "create" ? t("btn_create_loading", loc) : t("btn_create", loc);
@@ -1070,7 +1423,6 @@ function setBusy(busy: boolean, action: "scan" | "create" | "create-apply" | nul
 
   statusDotEl.dataset.state = "idle";
   statusTextEl.textContent = t("status_ready", state.locale);
-  state.pendingCreateActions = 0;
   syncCreateActions();
   syncStepUI();
 }
@@ -1098,13 +1450,68 @@ function showToast(level: ToastLevel, message: string) {
 }
 
 function applyPrefs(prefs: Partial<UiPrefs>) {
-  if (typeof prefs.collectionName === "string") applyCollectionPref(prefs.collectionName);
-  if (typeof prefs.modeName === "string") applyModePref(prefs.modeName);
+  if (prefs.namingMode === "primitive" || prefs.namingMode === "semantic") namingModeEl.value = prefs.namingMode;
+  syncNamingOptions();
   if (typeof prefs.repeatedOnly === "boolean") repeatedOnlyEl.checked = prefs.repeatedOnly;
   if (typeof prefs.autoScanSelection === "boolean") autoScanSelectionEl.checked = prefs.autoScanSelection;
+  if (typeof prefs.gridEnabled === "boolean") gridEnabledEl.checked = prefs.gridEnabled;
+  if (prefs.gridSnapMode === "grid" || prefs.gridSnapMode === "exact") gridSnapModeSelectEl.value = prefs.gridSnapMode;
+  if (typeof prefs.gridBaseUnit === "string") gridBaseUnitSelectEl.value = prefs.gridBaseUnit;
+  if (typeof prefs.gridCustomSteps === "string") gridCustomStepsEl.value = prefs.gridCustomSteps;
+  if (typeof prefs.colorAliasEnabled === "boolean") colorAliasEnabledEl.checked = prefs.colorAliasEnabled;
+  updateGridConfigVisibility();
+  updateGridBaseUnitVisibility();
+  updateGridCustomStepsVisibility();
   if (prefs.locale && SUPPORTED_LOCALES.includes(prefs.locale)) {
     setLocale(prefs.locale);
   }
+}
+
+function scheduleImpactPreview() {
+  clearPreviewRecovery();
+  previewValid = false;
+  previewEntryCount = undefined;
+  previewRequestId = ++nextRequestId;
+  syncCreateActions();
+  if (previewTimer !== undefined) window.clearTimeout(previewTimer);
+  if (state.currentStep === 3 && !state.busy) previewTimer = window.setTimeout(requestImpactPreview, 150);
+}
+function requestImpactPreview() {
+  if (previewTimer !== undefined) window.clearTimeout(previewTimer);
+  previewTimer = undefined;
+  clearPreviewRecovery();
+  if (!getSelectedActionTargets().includes("variables") || !state.items.some(item => item.include)) { previewEl.textContent = t(getSelectedActionTargets().includes("variables") ? "preview_no_variables" : "preview_variables_only", state.locale); previewValid = true; previewEntryCount = 0; syncCreateActions(); return; }
+  previewValid = false; syncCreateActions();
+  previewEl.setAttribute("aria-busy", "true");
+  previewEl.textContent = t("preview_loading", state.locale);
+  previewRequestId = ++nextRequestId;
+  const requestId = previewRequestId;
+  previewRecoveryTimer = window.setTimeout(() => {
+    if (previewRequestId !== requestId) return;
+    previewRecoveryTimer = undefined;
+    previewRequestId = ++nextRequestId;
+    previewValid = false;
+    showPreviewRecovery(t("preview_timeout", state.locale));
+    syncCreateActions();
+  }, 15000);
+  sendPluginMessage({ type: "preview-variables", requestId: previewRequestId, collectionName: getCollectionName(), modeName: getModeName(), bindToSelection: false, items: state.items, namingMode: namingModeEl.value, gridConfig: getGridConfig(), colorAliasEnabled: getColorAliasEnabled() });
+}
+
+function clearPreviewRecovery() {
+  previewEl.setAttribute("aria-busy", "false");
+  if (previewRecoveryTimer !== undefined) window.clearTimeout(previewRecoveryTimer);
+  previewRecoveryTimer = undefined;
+}
+
+function showPreviewRecovery(message: string) {
+  previewEl.setAttribute("aria-busy", "false");
+  previewEl.replaceChildren();
+  const recovery = document.createElement("div"); recovery.className = "preview-recovery";
+  const text = document.createElement("p"); text.textContent = message;
+  const retry = document.createElement("button"); retry.className = "btn-ghost"; retry.textContent = t("preview_retry", state.locale);
+  retry.addEventListener("click", () => { requestImpactPreview(); previewEl.setAttribute("tabindex", "-1"); previewEl.focus(); });
+  recovery.append(text, retry);
+  previewEl.append(recovery);
 }
 
 function requestVariableCreation(bindToSelection: boolean) {
@@ -1113,7 +1520,10 @@ function requestVariableCreation(bindToSelection: boolean) {
     collectionName: getCollectionName(),
     modeName: getModeName(),
     bindToSelection,
-    items: state.items
+    items: state.items,
+    gridConfig: getGridConfig(),
+    namingMode: namingModeEl.value as NamingMode,
+    colorAliasEnabled: getColorAliasEnabled()
   });
 }
 
@@ -1142,14 +1552,15 @@ function requestEffectStyleCreation(applyToSelection: boolean) {
 }
 
 function requestSelectedCreation(applyToSelection: boolean) {
-  const targets = getSelectedActionTargets();
+  const targets = getNonEmptyCreationTargets();
+  if (targets.includes("variables") && !previewValid) { requestImpactPreview(); return; }
+  resultEl.replaceChildren();
   if (targets.length === 0) {
-    showToast("warning", t("toast_select_output", state.locale));
+    showToast("warning", t("creation_empty", state.locale));
     return;
   }
 
   persistPrefs();
-  state.pendingCreateActions = targets.length;
   setBusy(true, applyToSelection ? "create-apply" : "create", t("btn_create_loading", state.locale));
 
   targets.forEach((target) => {
@@ -1161,11 +1572,22 @@ function requestSelectedCreation(applyToSelection: boolean) {
 }
 
 function syncCreateActions() {
-  const hasSelection = getSelectedActionTargets().length > 0;
+  const targets = getNonEmptyCreationTargets();
+  const hasSelection = targets.length > 0;
+  creationEmptyEl.classList.toggle("hidden", hasSelection);
   if (!state.busy) {
-    createButtonEl.disabled = !hasSelection;
-    createApplyButtonEl.disabled = !hasSelection;
+    const invalid = targets.includes("variables") && !previewValid;
+    createButtonEl.disabled = !hasSelection || invalid;
+    createApplyButtonEl.disabled = !hasSelection || invalid;
   }
+}
+
+function getNonEmptyCreationTargets(): ActionTarget[] {
+  return getSelectedActionTargets().filter(target => {
+    if (target === "variables") return state.items.some(item => item.include) && (!previewValid || previewEntryCount !== 0);
+    const styles = target === "text-styles" ? state.textStyles : target === "color-styles" ? state.colorStyles : state.effectStyles;
+    return styles.some(item => item.include);
+  });
 }
 
 function renderCollectionOptions() {
@@ -1251,6 +1673,54 @@ function getModeName() {
     : modeSelectEl.value;
 }
 
+function parseCustomSteps(input: string): number[] {
+  return input
+    .split(/[,\s]+/)
+    .map((part) => Number(part))
+    .filter((n) => Number.isFinite(n) && n > 0);
+}
+
+function getGridConfig(): GridConfig {
+  const snapMode = (gridSnapModeSelectEl.value === "exact" ? "exact" : "grid") as SnapMode;
+  const isCustomBase = gridBaseUnitSelectEl.value === "__custom__";
+  const customSteps = isCustomBase ? parseCustomSteps(gridCustomStepsEl.value) : undefined;
+  const baseUnit = isCustomBase ? 8 : Number(gridBaseUnitSelectEl.value) || 8;
+  return {
+    enabled: gridEnabledEl.checked,
+    snapMode,
+    baseUnit,
+    customSteps: customSteps && customSteps.length > 0 ? customSteps : undefined,
+  };
+}
+
+function getColorAliasEnabled(): boolean {
+  return colorAliasEnabledEl.checked;
+}
+
+function updateGridConfigVisibility() {
+  gridConfigRowEl.classList.toggle("hidden", !gridEnabledEl.checked);
+}
+
+function updateGridBaseUnitVisibility() {
+  gridBaseUnitFieldEl.classList.toggle("hidden", gridSnapModeSelectEl.value !== "grid");
+}
+
+function updateGridCustomStepsVisibility() {
+  gridCustomStepsEl.classList.toggle("hidden", gridBaseUnitSelectEl.value !== "__custom__");
+}
+
+/** Preview of what an item will alias to, computed client-side with the same pure
+ * functions the backend uses, so the review card never surprises the user. */
+function computeAliasPreview(item: UiItem): string | null {
+  if (item.type === "FLOAT" && numericPurpose(item.category) === "spacing" && getGridConfig().enabled) {
+    const config = getGridConfig();
+    const step = config.snapMode === "exact" ? Number(item.value) : snapToScale(Number(item.value), generateGridScale(config.baseUnit, config.customSteps));
+    return buildGridStepName(step);
+  }
+  if (namingModeEl.value === "semantic" || (item.type === "COLOR" && getColorAliasEnabled())) return item.primitiveName;
+  return null;
+}
+
 function getSelectedActionTargets(): ActionTarget[] {
   return actionTargetEls
     .filter((input) => input.checked)
@@ -1272,14 +1742,28 @@ function renderTextStyleDiagnostics() {
 
 function escapeHtml(value: string) {
   return value
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&#39;");
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
 }
 
 function sendPluginMessage(message: Record<string, unknown>) {
+  if (["scan-selection", "create-variables", "create-text-styles", "create-color-styles", "create-effect-styles", "generate-design-system"].includes(String(message.type))) {
+    message.requestId = ++nextRequestId;
+    pendingRequests.add(nextRequestId);
+    if (message.type === "scan-selection") {
+      activeScanRequestId = nextRequestId;
+      if (scanRecoveryTimer !== undefined) window.clearTimeout(scanRecoveryTimer);
+      const scanId = activeScanRequestId;
+      scanRecoveryTimer = window.setTimeout(() => {
+        if (activeScanRequestId !== scanId) return;
+        finishScan(scanId);
+        showToast("warning", t("scan_timeout", state.locale));
+      }, 15000);
+    }
+  }
   window.parent.postMessage({ pluginMessage: message }, "*");
 }
 
