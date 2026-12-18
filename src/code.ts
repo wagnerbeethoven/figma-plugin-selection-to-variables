@@ -198,6 +198,7 @@ type CreatePayload = {
   gridConfig?: GridConfig;
   colorAliasEnabled?: boolean;
   colorTolerance?: number;
+  scaleSnap?: boolean;
 };
 
 type CreateTextStylesPayload = {

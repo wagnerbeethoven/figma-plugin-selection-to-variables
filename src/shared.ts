@@ -120,6 +120,11 @@ export function ensureUniqueVariableName(
   return candidate;
 }
 
+/** Common type-scale steps; used to report and optionally snap font sizes. */
+export const COMMON_FONT_SIZES = [10, 11, 12, 13, 14, 16, 18, 20, 24, 28, 32, 36, 40, 48, 56, 64, 72, 96];
+/** Common corner radius steps. */
+export const COMMON_RADII = [0, 2, 4, 6, 8, 12, 16, 24, 32];
+
 export type SnapMode = "grid" | "exact";
 
 export type GridConfig = {

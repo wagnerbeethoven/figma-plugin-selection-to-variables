@@ -415,3 +415,15 @@ test("buildAuditReport summarizes colors, font sizes, spacing and radii", () => 
   assert.deepEqual(report.spacing, { unique: 2, offGrid: [10] });
   assert.equal(report.radii.unique, 1);
 });
+
+test("variable plan snaps font sizes and radii to a standard scale and aliases the primitive", () => {
+  const mk = (id: string, category: string, value: number) => ({ id, name: `size/${id}`, type: "FLOAT" as const, value, include: true, category, primitiveName: primitiveName("FLOAT", category, value) });
+  const plan = buildVariablePlan([mk("a", "typography/font-size", 15), mk("b", "shape/radius", 7.5), mk("c", "layout/gap", 10)], { scaleSnap: true }, [], []);
+  assert.equal(plan[0].value, 14);
+  assert.equal(plan[0].rootName, "primitive/typography/font-size/14");
+  assert.equal(plan[1].value, 8);
+  assert.equal(plan[1].rootName, "primitive/radius/8");
+  assert.equal(plan[2].value, 10, "spacing is untouched without a grid");
+  const off = buildVariablePlan([mk("a", "typography/font-size", 15)], {}, [], []);
+  assert.equal(off[0].value, 15);
+});

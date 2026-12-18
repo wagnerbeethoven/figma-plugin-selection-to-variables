@@ -1,10 +1,10 @@
 import { primitiveName, numericPurpose, type NamingMode } from "./naming";
 import { PlanError } from "./plan-errors";
-import { sanitizeVariableName, buildGridStepName, clusterColors, generateGridScale, round, snapToScale, type ColorValue, type GridConfig, type VariableKind } from "./shared";
+import { sanitizeVariableName, buildGridStepName, clusterColors, COMMON_FONT_SIZES, COMMON_RADII, generateGridScale, round, snapToScale, type ColorValue, type GridConfig, type VariableKind } from "./shared";
 
 export type PlannedItem = { id: string; name: string; type: VariableKind; value: unknown; include: boolean; category?: string; primitiveName?: string; occurrences?: number };
 export type VariableSnapshot = { id: string; name: string; type: string; value: unknown };
-export type PlanOptions = { namingMode?: NamingMode; colorAliasEnabled?: boolean; colorTolerance?: number; gridConfig?: GridConfig };
+export type PlanOptions = { namingMode?: NamingMode; colorAliasEnabled?: boolean; colorTolerance?: number; scaleSnap?: boolean; gridConfig?: GridConfig };
 export type PlanEntry = { item: PlannedItem; name: string; value: unknown; rootName?: string; action: "create" | "reuse" | "update" };
 
 export function equalValues(a: unknown, b: unknown): boolean {
@@ -51,7 +51,13 @@ export function buildVariablePlan(items: PlannedItem[], options: PlanOptions, ta
       value = cfg.snapMode === "exact" ? round(Number(value)) : snapToScale(Number(value), generateGridScale(cfg.baseUnit, cfg.customSteps));
       rootName = buildGridStepName(Number(value));
     }
-    const aliases = options.namingMode === "semantic" || (item.type === "COLOR" && (options.colorAliasEnabled || (options.colorTolerance ?? 0) > 0)) || snap;
+    const purpose = numericPurpose(item.category ?? "");
+    const scaleSnap = item.type === "FLOAT" && options.scaleSnap && (purpose === "typography/font-size" || purpose === "radius");
+    if (scaleSnap) {
+      value = snapToScale(Number(value), purpose === "radius" ? COMMON_RADII : COMMON_FONT_SIZES);
+      rootName = primitiveName("FLOAT", item.category ?? "", value);
+    }
+    const aliases = options.namingMode === "semantic" || (item.type === "COLOR" && (options.colorAliasEnabled || (options.colorTolerance ?? 0) > 0)) || snap || scaleSnap;
     rootName = aliases ? sanitizeVariableName(rootName ?? primitiveName(item.type, item.category ?? "size", value)) : undefined;
     if (rootName === name) rootName = undefined;
     if (rootName) {

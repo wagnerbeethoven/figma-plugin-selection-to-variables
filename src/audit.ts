@@ -1,4 +1,4 @@
-import { clusterColors, type ColorValue } from "./shared";
+import { clusterColors, COMMON_FONT_SIZES, type ColorValue } from "./shared";
 import { numericPurpose } from "./naming";
 
 export type AuditItem = { id: string; type: "COLOR" | "STRING" | "FLOAT"; category: string; value: unknown; occurrences?: number };
@@ -9,9 +9,6 @@ export type AuditReport = {
   spacing: { unique: number; offGrid: number[] };
   radii: { unique: number };
 };
-
-/** Common type-scale steps; sizes outside this list are reported, not rejected. */
-export const COMMON_FONT_SIZES = [10, 11, 12, 13, 14, 16, 18, 20, 24, 28, 32, 36, 40, 48, 56, 64, 72, 96];
 
 const sortedUnique = (values: number[]) => [...new Set(values)].sort((a, b) => a - b);
 

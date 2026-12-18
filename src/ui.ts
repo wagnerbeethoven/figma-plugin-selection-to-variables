@@ -2,7 +2,7 @@ import { reconcileReview, matchesSearch, reviewGroupPath } from "./review";
 import { buildVariablePlan } from "./variable-plan";
 import { formatPlanError } from "./plan-errors";
 import { guideText } from "./guide-i18n";
-import { numericPurpose, type NamingMode, type TokenBinding } from "./naming";
+import { numericPurpose, primitiveName, type NamingMode, type TokenBinding } from "./naming";
 let nextRequestId = 0;
 const pendingRequests = new Set<number>();
 let activeScanRequestId: number | undefined;
@@ -21,6 +21,8 @@ import { buildTokenTree, exportFileInfo, formatTokens, type ExportFormat } from 
 import { type Locale, SUPPORTED_LOCALES, LOCALE_LABELS, t } from "./i18n";
 import {
   buildGridStepName,
+  COMMON_FONT_SIZES,
+  COMMON_RADII,
   generateGridScale,
   snapToScale,
   type GridConfig,
@@ -97,6 +99,7 @@ type UiPrefs = {
   gridCustomSteps?: string;
   colorAliasEnabled?: boolean;
   colorTolerance?: string;
+  scaleSnap?: boolean;
 };
 
 type UiCollectionOption = {
@@ -154,6 +157,7 @@ const gridCustomStepsEl = document.getElementById("gridCustomSteps") as HTMLInpu
 const namingModeEl = document.getElementById("namingMode") as HTMLSelectElement;
 const namingHelpEl = document.getElementById("namingHelp") as HTMLParagraphElement;
 const colorAliasEnabledEl = document.getElementById("colorAliasEnabled") as HTMLInputElement;
+const scaleSnapEl = document.getElementById("scaleSnapEnabled") as HTMLInputElement;
 const colorToleranceEl = document.getElementById("colorTolerance") as HTMLSelectElement;
 const exportButtonEl = document.getElementById("exportButton") as HTMLButtonElement;
 const exportFormatEl = document.getElementById("exportFormat") as HTMLSelectElement;
@@ -507,7 +511,7 @@ generateButtonEl.addEventListener("click", () => {
 function getGuideItems() {
   const byId = new Map(state.items.map(item => [item.id, item]));
   return buildVariablePlan(state.items.filter(i => (i.group === "colors" && guideSections.has("colors")) || (i.group === "sizes" && ["spacing", "radius"].includes(numericPurpose(i.category)) && guideSections.has(numericPurpose(i.category)))), {
-    namingMode: namingModeEl.value as NamingMode, gridConfig: getGridConfig(), colorAliasEnabled: getColorAliasEnabled(), colorTolerance: getColorTolerance()
+    namingMode: namingModeEl.value as NamingMode, gridConfig: getGridConfig(), colorAliasEnabled: getColorAliasEnabled(), colorTolerance: getColorTolerance(), scaleSnap: scaleSnapEl.checked
   }, [], []).map(entry => ({ ...entry.item, group: byId.get(entry.item.id)!.group, category: entry.item.category ?? "", name: entry.name, value: entry.value, primitiveName: entry.rootName }));
 }
 
@@ -578,6 +582,10 @@ exportButtonEl.addEventListener("click", () => {
     if (item.type === "FLOAT" && numericPurpose(item.category) === "spacing" && getGridConfig().enabled) {
       const config = getGridConfig();
       value = config.snapMode === "exact" ? Number(item.value) : snapToScale(Number(item.value), generateGridScale(config.baseUnit, config.customSteps));
+    }
+    if (item.type === "FLOAT" && scaleSnapEl.checked) {
+      const purpose = numericPurpose(item.category);
+      if (purpose === "radius" || purpose === "typography/font-size") value = snapToScale(Number(item.value), purpose === "radius" ? COMMON_RADII : COMMON_FONT_SIZES);
     }
     return { ...item, value, primitiveName: alias ?? item.name };
   });
@@ -881,6 +889,7 @@ colorAliasEnabledEl.addEventListener("change", () => {
   persistPrefs();
   render();
 });
+scaleSnapEl.addEventListener("change", () => { persistPrefs(); render(); scheduleImpactPreview(); });
 colorToleranceEl.addEventListener("change", () => {
   persistPrefs();
   render();
@@ -1431,7 +1440,8 @@ function persistPrefs() {
       gridBaseUnit: gridBaseUnitSelectEl.value,
       gridCustomSteps: gridCustomStepsEl.value,
       colorAliasEnabled: colorAliasEnabledEl.checked,
-      colorTolerance: colorToleranceEl.value
+      colorTolerance: colorToleranceEl.value,
+      scaleSnap: scaleSnapEl.checked
     } as UiPrefs
   });
 }
@@ -1506,6 +1516,7 @@ function applyPrefs(prefs: Partial<UiPrefs>) {
   if (typeof prefs.gridBaseUnit === "string") gridBaseUnitSelectEl.value = prefs.gridBaseUnit;
   if (typeof prefs.gridCustomSteps === "string") gridCustomStepsEl.value = prefs.gridCustomSteps;
   if (typeof prefs.colorAliasEnabled === "boolean") colorAliasEnabledEl.checked = prefs.colorAliasEnabled;
+  if (typeof prefs.scaleSnap === "boolean") scaleSnapEl.checked = prefs.scaleSnap;
   if (typeof prefs.colorTolerance === "string" && Array.from(colorToleranceEl.options).some(o => o.value === prefs.colorTolerance)) colorToleranceEl.value = prefs.colorTolerance;
   updateGridConfigVisibility();
   updateGridBaseUnitVisibility();
@@ -1542,7 +1553,7 @@ function requestImpactPreview() {
     showPreviewRecovery(t("preview_timeout", state.locale));
     syncCreateActions();
   }, 15000);
-  sendPluginMessage({ type: "preview-variables", requestId: previewRequestId, collectionName: getCollectionName(), modeName: getModeName(), bindToSelection: false, items: state.items, namingMode: namingModeEl.value, gridConfig: getGridConfig(), colorAliasEnabled: getColorAliasEnabled(), colorTolerance: getColorTolerance() });
+  sendPluginMessage({ type: "preview-variables", requestId: previewRequestId, collectionName: getCollectionName(), modeName: getModeName(), bindToSelection: false, items: state.items, namingMode: namingModeEl.value, gridConfig: getGridConfig(), colorAliasEnabled: getColorAliasEnabled(), colorTolerance: getColorTolerance(), scaleSnap: scaleSnapEl.checked });
 }
 
 function clearPreviewRecovery() {
@@ -1571,7 +1582,7 @@ function requestVariableCreation(bindToSelection: boolean) {
     items: state.items,
     gridConfig: getGridConfig(),
     namingMode: namingModeEl.value as NamingMode,
-    colorAliasEnabled: getColorAliasEnabled(), colorTolerance: getColorTolerance()
+    colorAliasEnabled: getColorAliasEnabled(), colorTolerance: getColorTolerance(), scaleSnap: scaleSnapEl.checked
   });
 }
 
@@ -1769,6 +1780,12 @@ function computeAliasPreview(item: UiItem): string | null {
     const config = getGridConfig();
     const step = config.snapMode === "exact" ? Number(item.value) : snapToScale(Number(item.value), generateGridScale(config.baseUnit, config.customSteps));
     return buildGridStepName(step);
+  }
+  if (item.type === "FLOAT" && scaleSnapEl.checked) {
+    const purpose = numericPurpose(item.category);
+    if (purpose === "radius" || purpose === "typography/font-size") {
+      return primitiveName("FLOAT", item.category, snapToScale(Number(item.value), purpose === "radius" ? COMMON_RADII : COMMON_FONT_SIZES));
+    }
   }
   if (namingModeEl.value === "semantic" || (item.type === "COLOR" && getColorAliasEnabled())) return item.primitiveName;
   return null;
