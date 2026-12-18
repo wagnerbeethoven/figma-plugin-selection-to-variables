@@ -99,6 +99,11 @@ export async function generateDesignSystem(payload: GenerateDesignSystemPayload,
   }
 }
 
+/** Primitive color names carry "-<hex>[-aNN][-hash]" for uniqueness; the guide shows the hex separately, so hide that tail. */
+function dsDisplayName(name: string): string {
+  return name.startsWith("primitive/color/") ? name.replace(/-[0-9a-f]{6}(-a\d+)?(-[0-9a-z]{4,8})?$/, "$1") : name;
+}
+
 // ── Colors frame ──────────────────────────────────────────────────────────────
 
 async function dsBuildColors(payload: GenerateDesignSystemPayload): Promise<FrameNode> {
@@ -134,14 +139,14 @@ async function dsBuildColors(payload: GenerateDesignSystemPayload): Promise<Fram
       rect.fills = [{ type: "SOLID", color: { r: item.value.r, g: item.value.g, b: item.value.b }, opacity: item.value.a }];
       rect.strokes = [{ type: "SOLID", color: { r: 0, g: 0, b: 0 }, opacity: 0.07 }];
       rect.strokeWeight = 1;
-      const lbl = dsT(item.name, 12, "Medium", DS_DARK);
+      const lbl = dsT(dsDisplayName(item.name), 12, "Medium", DS_DARK);
       dsWrap(lbl, 240);
       const hex = dsHex(item.value);
       const hexLbl = dsT(hex, 9, "Regular", DS_MUTED);
       dsWrap(hexLbl, 240);
       card.appendChild(rect);
       card.appendChild(lbl);
-      if (item.primitiveName) card.appendChild(dsWrap(dsT("→ " + item.primitiveName, 12, "Regular", DS_MUTED), 240));
+      if (item.primitiveName) card.appendChild(dsWrap(dsT("→ " + dsDisplayName(item.primitiveName), 12, "Regular", DS_MUTED), 240));
       card.appendChild(hexLbl);
       grid.appendChild(card);
     }
@@ -169,10 +174,10 @@ async function dsBuildColors(payload: GenerateDesignSystemPayload): Promise<Fram
       valRow.appendChild(swatch);
       valRow.appendChild(dsT(dsHex(item.value), 10, "Regular", DS_DARK));
 
-      const cat = item.primitiveName ? "→ " + item.primitiveName : item.name.split("/").slice(0, 2).join("/");
+      const cat = item.primitiveName ? "→ " + dsDisplayName(item.primitiveName) : item.name.split("/").slice(0, 2).join("/");
 
       const row = dsTableRow(false, i % 2 === 1);
-      dsAddCell(row, dsT(item.name, 10, "Regular", DS_DARK), 320, false);
+      dsAddCell(row, dsT(dsDisplayName(item.name), 10, "Regular", DS_DARK), 320, false);
       dsAddCell(row, valRow, 180, false);
       dsAddCell(row, dsT(cat, 10, "Regular", DS_MUTED), 0, true);
       frame.appendChild(row);
@@ -332,7 +337,7 @@ function dsBuildScaleAndEffects(payload: GenerateDesignSystemPayload): FrameNode
       card.appendChild(rect);
       card.appendChild(lbl);
       card.appendChild(dsWrap(dsT(item.name, 12, "Regular", DS_DARK), 240));
-      if (item.primitiveName) card.appendChild(dsT("→ " + item.primitiveName, 12, "Regular", DS_MUTED));
+      if (item.primitiveName) card.appendChild(dsT("→ " + dsDisplayName(item.primitiveName), 12, "Regular", DS_MUTED));
       row.appendChild(card);
     }
     frame.appendChild(row);
@@ -415,7 +420,7 @@ function dsBuildScaleAndEffects(payload: GenerateDesignSystemPayload): FrameNode
       const fx = item.effects.map(buildEffectFromRecord).filter((e): e is Effect => e !== null);
       if (fx.length > 0) preview.effects = fx;
 
-      const lbl = dsT(item.name, 12, "Medium", DS_DARK);
+      const lbl = dsT(dsDisplayName(item.name), 12, "Medium", DS_DARK);
       lbl.textAutoResize = "WIDTH_AND_HEIGHT";
       card.appendChild(preview);
       card.appendChild(lbl);

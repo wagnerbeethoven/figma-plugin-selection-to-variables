@@ -302,3 +302,30 @@ test('guide reports a failed essential font load with zero completed frames', as
   const summary=b.messages.find(m=>m.type==='guide-summary');assert.equal(summary.failed,true);assert.equal(summary.count,0);
   assert.ok(b.messages.some(m=>m.type==='operation-complete'));
 });
+
+test('near-identical colors share one primitive when tolerance is set and layers stay bound', async () => {
+  const b = backend();
+  const paint = (r, g, bl) => [{ type: 'SOLID', color: { r: r / 255, g: g / 255, b: bl / 255 } }];
+  b.frame.children = [
+    { id: 'n1', type: 'RECTANGLE', name: 'A', fills: paint(26, 26, 26) },
+    { id: 'n2', type: 'RECTANGLE', name: 'B', fills: paint(28, 28, 28) },
+    { id: 'n3', type: 'RECTANGLE', name: 'C', fills: paint(28, 28, 28) },
+    { id: 'n4', type: 'RECTANGLE', name: 'D', fills: paint(255, 0, 0) }
+  ];
+  const variables = variableStore(b);
+  const bound = [];
+  b.figma.variables.setBoundVariableForPaint = (paintValue, field, variable) => { bound.push(variable.name); return { ...paintValue, boundVariables: { color: { id: variable.id } } }; };
+  await b.send({ type: 'scan-selection' });
+  const items = b.messages.find(m => m.type === 'scan-result').items;
+  assert.equal(items.length, 3, 'scan keeps exact values separate');
+  await b.send({ type: 'create-variables', collectionName: 'Target', modeName: 'Base', bindToSelection: true, colorTolerance: 2, items: items.map(i => ({ ...i, include: true })) });
+  const roots = variables.filter(v => v.variableCollectionId === 'Primitives');
+  assert.equal(roots.length, 1, 'only the merged-away gray needs a shared primitive');
+  assert.ok(Math.abs(Object.values(roots[0].valuesByMode)[0].r - 28 / 255) < 0.001, 'primitive holds the most used value (28), not the rarer 26');
+  const target = variables.filter(v => v.variableCollectionId === 'target');
+  assert.equal(target.length, 3);
+  const merged = target.filter(v => v.valuesByMode.base && v.valuesByMode.base.type === 'VARIABLE_ALIAS');
+  assert.equal(merged.length, 1, 'the near-duplicate gray aliases the representative');
+  assert.equal(merged[0].valuesByMode.base.id, roots[0].id);
+  assert.equal(bound.length, 4, 'every layer is bound');
+});

@@ -16,6 +16,8 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Configurable design-guide sections, final spacing values, full token paths and primitive references.
 - Documentation headings in English, Brazilian Portuguese and Spanish; generation progress, completed-frame counts and unavailable-font warnings.
 - Persistent creation summaries and per-layer/property application failures.
+- "Merge near-identical colors" option (Off, Low, Medium, High). Colors within a perceptual distance (OKLab) alias to the most used one; alpha must match. Applies to variables only; color styles keep their original values.
+- Creation preview shows how many properties and layers "Create and apply" will bind.
 
 ### Changed
 
@@ -27,6 +29,8 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- Faintly tinted neutrals (for example `#E5E7EB`, `#FFFFFE`) are named `gray/` or `white` instead of `blue/` or `yellow/`.
+- Design Guide type-sample rows no longer clip large samples; primitive color names in the guide hide the hex/hash tail, since the hex is shown beside them.
 - Startup metadata and read-only previews no longer hold the mutation/scan queue.
 - Scan completion releases controls directly; unanswered scans recover with a warning.
 - Search now filters tokens as well as styles, without changing inclusion.

@@ -91,8 +91,8 @@ const messages: Record<Locale, Record<string, string>> = {
     option_tolerance_off: "Off (exact values only)",
     option_tolerance_low: "Low (barely visible differences)",
     option_tolerance_medium: "Medium",
-    option_tolerance_high: "High",
-    help_color_tolerance: "Similar colors alias to the most used one. Applying changes the layers' color slightly.",
+    option_tolerance_high: "High (close shades only)",
+    help_color_tolerance: "Similar colors alias to the most used one, so applying changes layer colors slightly. Variables only: color styles keep their original values.",
 
     // Status
     status_ready: "Ready",
@@ -324,8 +324,8 @@ const messages: Record<Locale, Record<string, string>> = {
     option_tolerance_off: "Desligado (somente valores exatos)",
     option_tolerance_low: "Baixa (diferenças quase invisíveis)",
     option_tolerance_medium: "Média",
-    option_tolerance_high: "Alta",
-    help_color_tolerance: "Cores parecidas viram alias da mais usada. Ao aplicar, a cor das camadas muda levemente.",
+    option_tolerance_high: "Alta (só tons próximos)",
+    help_color_tolerance: "Cores parecidas viram alias da mais usada, então aplicar muda levemente a cor das camadas. Só variáveis: estilos de cor mantêm o valor original.",
 
     status_ready: "Pronto",
     status_nothing_selected: "Nada selecionado.",
@@ -538,8 +538,8 @@ const messages: Record<Locale, Record<string, string>> = {
     option_tolerance_off: "Desactivado (solo valores exactos)",
     option_tolerance_low: "Baja (diferencias casi invisibles)",
     option_tolerance_medium: "Media",
-    option_tolerance_high: "Alta",
-    help_color_tolerance: "Los colores parecidos se vuelven alias del más usado. Al aplicar, el color de las capas cambia levemente.",
+    option_tolerance_high: "Alta (solo tonos cercanos)",
+    help_color_tolerance: "Los colores parecidos se vuelven alias del más usado, así que aplicar cambia levemente el color de las capas. Solo variables: los estilos de color conservan su valor original.",
 
     status_ready: "Listo",
     status_nothing_selected: "Nada seleccionado.",

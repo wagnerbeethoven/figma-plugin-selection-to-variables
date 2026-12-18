@@ -17,6 +17,8 @@ What you can do:
 
 The creation preview checks names, values, types and primitive conflicts before creating variables. The design guide lets you choose sections and shows final spacing values, full token names and primitive references, with generation progress and font warnings.
 
+Optionally merge near-identical colors: similar shades alias to the most used one (variables only; styles keep their values). Applying then changes layer colors slightly.
+
 Review lists are paginated for large selections. Names and inclusion choices are preserved across matching rescans, and changed values are flagged for review.
 
 Reuse matches names in the selected collection and mode. Existing variables are not automatically renamed or migrated. Review semantic suggestions before creating assets.
@@ -27,6 +29,7 @@ Version 1.4.0
 
 - Added primitive and semantic naming with shared primitive aliases.
 - Added token/style search and paginated review that preserves edits and inclusion.
+- Added optional merging of near-identical colors (Off/Low/Medium/High) and a preview of how many layers will be bound.
 - Added creation validation, retryable previews and persistent application results.
 - Improved the Design Guide with section choices, final spacing values, full token paths and primitive references.
 - Added translated documentation, generation progress and unavailable-font warnings.
