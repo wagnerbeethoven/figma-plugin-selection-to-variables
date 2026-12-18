@@ -138,6 +138,15 @@ test("rgbaToPaletteName keeps white as a flat single-value group", () => {
   assert.equal(rgbaToPaletteName(1, 1, 1, 1), "white");
 });
 
+test("rgbaToPaletteName treats faintly tinted neutrals as gray or white", () => {
+  const hex = (h: number) => [(h >> 16) & 255, (h >> 8) & 255, h & 255].map(v => v / 255) as [number, number, number];
+  assert.match(rgbaToPaletteName(...hex(0xe5e7eb), 1), /^gray\//);
+  assert.match(rgbaToPaletteName(...hex(0x6b7280), 1), /^gray\//);
+  assert.equal(rgbaToPaletteName(...hex(0xfffffe), 1), "white");
+  assert.equal(rgbaToPaletteName(...hex(0xf9fafb), 1), "white");
+  assert.match(rgbaToPaletteName(...hex(0x3b82f6), 1), /^blue\//);
+});
+
 test("rgbaToPaletteName attaches alpha suffix to the shade, not the family", () => {
   assert.equal(rgbaToPaletteName(0, 0, 1, 0.5), "blue/500-a50");
 });

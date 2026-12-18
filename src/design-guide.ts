@@ -536,8 +536,10 @@ function dsAddCell(row: FrameNode, content: SceneNode, width: number, grow: bool
   }
   cell.itemSpacing = 0;
   if (content.type === "TEXT") { dsWrap(content, width > 0 ? Math.max(40, width - 16) : 480); content.layoutGrow = 1; }
+  cell.clipsContent = false;
   cell.appendChild(content);
   row.appendChild(cell);
+  cell.layoutSizingVertical = "HUG";
 }
 
 function dsT(content: string, size: number, weight: "Regular" | "Medium" | "Bold", color: RGB): TextNode {
