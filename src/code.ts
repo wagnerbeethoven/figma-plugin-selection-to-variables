@@ -1947,10 +1947,20 @@ async function applyModeValues(modeName: string): Promise<{ updated: number; con
   };
 
   for (let r = 0; r < baseRoots.length; r++) {
-    const base = flattenSelection([baseRoots[r]]), dark = flattenSelection([darkRoots[r]]);
-    for (let i = 0; i < Math.min(base.length, dark.length); i++) {
-      const b = base[i].node, d = dark[i].node;
-      if (b.type !== d.type || b.name !== d.name) { out.skipped++; continue; }
+    // Pair by layer path (names from the frame down) plus the n-th layer with that path, so added or removed layers elsewhere do not shift every later pair.
+    const pathKeys = (entries: NodeEntry[]) => {
+      const seenPaths = new Map<string, number>(), keyed = new Map<string, SceneNode>();
+      for (const entry of entries) {
+        const path = entry.trail.slice(1).join("/") + "|" + entry.node.type;
+        const n = seenPaths.get(path) ?? 0; seenPaths.set(path, n + 1);
+        keyed.set(path + "#" + n, entry.node);
+      }
+      return keyed;
+    };
+    const baseByKey = pathKeys(flattenSelection([baseRoots[r]])), darkByKey = pathKeys(flattenSelection([darkRoots[r]]));
+    for (const [key, b] of baseByKey) {
+      const d = darkByKey.get(key);
+      if (!d) { out.skipped++; continue; }
       for (const field of ["fills", "strokes"] as const) {
         const bp = (b as unknown as Record<string, unknown>)[field], dp = (d as unknown as Record<string, unknown>)[field];
         if (!Array.isArray(bp) || !Array.isArray(dp)) continue;

@@ -399,3 +399,22 @@ test('second mode takes values from matching frames for variables bound on the b
   assert.equal(writes[0][1].r, 0.1);
   assert.equal(writes[1][1], 12);
 });
+
+test('second mode pairs by layer path even when the dark frame has extra layers', async () => {
+  const b = backend();
+  const collection = { id: 'c1', name: 'Tokens', modes: [{ modeId: 'm-light', name: 'Light' }], addMode(name) { const m = { modeId: 'm-' + name, name }; this.modes.push(m); return m.modeId; }, renameMode() {} };
+  const writes = [];
+  const variable = { id: 'v1', name: 'color/bg', variableCollectionId: 'c1', resolvedType: 'COLOR', setValueForMode(mode, value) { writes.push([mode, value]); } };
+  b.figma.variables.getLocalVariableCollectionsAsync = async () => [collection];
+  b.figma.variables.getVariableByIdAsync = async () => variable;
+  const rect = (id, name, color, bound) => ({ id, type: 'RECTANGLE', name, fills: [{ type: 'SOLID', color, ...(bound ? { boundVariables: { color: { id: 'v1' } } } : {}) }] });
+  const light = { id: 'lf', type: 'FRAME', name: 'Card', children: [rect('l1', 'Bg', { r: 1, g: 1, b: 1 }, true)] };
+  const dark = { id: 'df', type: 'FRAME', name: 'Card', children: [rect('d0', 'Extra', { r: 0, g: 0, b: 0 }), rect('d1', 'Bg', { r: 0.2, g: 0.2, b: 0.2 })] };
+  b.figma.getNodeByIdAsync = async id => (id === 'lf' ? light : null);
+  b.figma.currentPage.selection = [light];
+  await b.send({ type: 'set-mode-base' });
+  b.figma.currentPage.selection = [dark];
+  await b.send({ type: 'apply-mode-values', modeName: 'Dark' });
+  assert.equal(writes.length, 1);
+  assert.equal(writes[0][1].r, 0.2, 'the Bg layer is paired, not the extra layer');
+});

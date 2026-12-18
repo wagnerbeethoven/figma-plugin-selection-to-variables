@@ -410,7 +410,8 @@ test("buildAuditReport summarizes colors, font sizes, spacing and radii", () => 
   ];
   const report = buildAuditReport(items);
   assert.equal(report.colors.unique, 3);
-  assert.equal(report.colors.low, 1);
+  assert.equal(report.colors.low, 0);
+  assert.equal(report.colors.medium, 1);
   assert.deepEqual(report.fontSizes, { unique: 2, offScale: [15] });
   assert.deepEqual(report.spacing, { unique: 2, offGrid: [10] });
   assert.equal(report.radii.unique, 1);
@@ -448,4 +449,19 @@ test("variable plan links items to existing variables with the same value when m
   assert.equal(near[0].action, "link");
   const far = buildVariablePlan([{ ...item, value: { ...blue, b: 0.905 } }], { matchExisting: true }, [], [], library);
   assert.equal(far[0].action, "create", "without tolerance only identical colors match");
+});
+
+test("plan reuses variables created under the old blue/ name for tinted neutrals", () => {
+  const color = { r: 0xe5 / 255, g: 0xe7 / 255, b: 0xeb / 255, a: 1 };
+  const current = primitiveName("COLOR", "x", color);
+  assert.match(current, /gray\//);
+  const legacy = current.replace("/gray/", "/blue/");
+  assert.notEqual(legacy, current);
+  const item = { id: "a", name: current, type: "COLOR" as const, value: color, include: true, category: "x", primitiveName: current };
+  const target = [{ id: "old", name: legacy, type: "COLOR", value: color }];
+  const plan = buildVariablePlan([item], {}, target, []);
+  assert.equal(plan[0].name, legacy);
+  assert.equal(plan[0].action, "reuse");
+  const edited = buildVariablePlan([{ ...item, name: "color/surface" }], {}, target, []);
+  assert.equal(edited[0].name, "color/surface", "user-edited names are never remapped");
 });

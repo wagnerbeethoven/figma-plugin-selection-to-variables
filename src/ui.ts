@@ -1003,13 +1003,14 @@ function renderAuditReport() {
   body.replaceChildren();
   if (!hasResults()) return;
   const loc = state.locale;
-  const report = buildAuditReport(state.items);
+  const report = buildAuditReport(state.items, 4, state.colorStyles.map(s => ({ name: s.name, value: s.value })));
   const list = (values: number[]) => values.slice(0, 8).join(", ") + (values.length > 8 ? "…" : "");
   const lines = [
     t("audit_colors", loc, report.colors),
     t("audit_font_sizes", loc, { unique: report.fontSizes.unique, off: report.fontSizes.offScale.length, list: list(report.fontSizes.offScale) }),
     t("audit_spacing", loc, { unique: report.spacing.unique, off: report.spacing.offGrid.length, list: list(report.spacing.offGrid) }),
     t("audit_radii", loc, report.radii),
+    ...(report.colorStyles.nearDuplicates ? [t("audit_color_styles", loc, report.colorStyles)] : []),
   ];
   for (const text of lines) { const p = document.createElement("p"); p.className = "summary-text"; p.textContent = text; body.append(p); }
 }

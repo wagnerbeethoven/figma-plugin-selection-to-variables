@@ -16,8 +16,9 @@ export function numericPurpose(category: string): string {
   return "size";
 }
 
-export function colorPrimitiveName(c: { r: number; g: number; b: number; a: number }): string {
-  const bucket = rgbaToPaletteName(c.r, c.g, c.b, c.a);
+/** legacy=true reproduces names generated before tinted neutrals were named gray/white, so existing variables can be reused. */
+export function colorPrimitiveName(c: { r: number; g: number; b: number; a: number }, legacy = false): string {
+  const bucket = rgbaToPaletteName(c.r, c.g, c.b, c.a, legacy);
   const hex = [c.r, c.g, c.b].map(v => Math.round(v * 255).toString(16).padStart(2, "0")).join("");
   const precise = [c.r, c.g, c.b].some(v => Math.abs(Math.round(v * 255) / 255 - v) > 0.000001);
   const alpha = c.a === 1 ? "" : "-a" + Math.round(c.a * 1000);

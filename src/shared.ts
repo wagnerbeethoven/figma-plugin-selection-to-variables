@@ -57,7 +57,7 @@ export function buildVariableLookupKey(type: VariableKind, name: string): string
 const NEUTRAL_CHROMA = 0.14;
 
 /** r, g, b: 0-1 (Figma format). a: 0-1. Returns palette name like "teal/500" or "red/300-a50" — family and shade nest under "/" so Figma groups them into a folder per hue family. */
-export function rgbaToPaletteName(r: number, g: number, b: number, a: number): string {
+export function rgbaToPaletteName(r: number, g: number, b: number, a: number, legacy = false): string {
   const r255 = Math.round(r * 255);
   const g255 = Math.round(g * 255);
   const b255 = Math.round(b * 255);
@@ -67,7 +67,8 @@ export function rgbaToPaletteName(r: number, g: number, b: number, a: number): s
   const alphaSuffix = a < 1 ? `-a${Math.round(a * 100)}` : "";
 
   // Near-neutral tints (e.g. Tailwind #E5E7EB, #FFFFFE) read as gray/white, not as their faint hue.
-  if (max - min < NEUTRAL_CHROMA) {
+  // legacy: names created before tinted neutrals were recognised (only exact grays were neutral).
+  if (legacy ? max === min : max - min < NEUTRAL_CHROMA) {
     if (l <= 0.05) return `black${alphaSuffix}`;
     if (l >= 0.95) return `white${alphaSuffix}`;
     const shade = Math.max(100, Math.min(900, Math.round((1 - l) * 8) * 100 + 100));

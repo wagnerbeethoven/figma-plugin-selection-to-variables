@@ -60,9 +60,10 @@ export function journalNode(node: SceneNode) {
   snapshots.set(node.id, snap);
 }
 
-async function restoreNode(snap: Snapshot): Promise<boolean> {
+async function restoreNode(snap: Snapshot): Promise<"ok" | "partial" | "missing"> {
   const node = await figma.getNodeByIdAsync(snap.id) as SceneNode | null;
-  if (!node || node.removed) return false;
+  if (!node || node.removed) return "missing";
+  let partial = false;
   const n = node as unknown as Record<string, any>;
   if (snap.fillStyleId !== undefined && "setFillStyleIdAsync" in node) await n.setFillStyleIdAsync(snap.fillStyleId);
   if (snap.strokeStyleId !== undefined && "setStrokeStyleIdAsync" in node) await n.setStrokeStyleIdAsync(snap.strokeStyleId);
@@ -91,18 +92,25 @@ async function restoreNode(snap: Snapshot): Promise<boolean> {
         node.setRangeFontSize(seg.start, seg.end, seg.fontSize);
         node.setRangeLineHeight(seg.start, seg.end, seg.lineHeight);
         if (seg.textStyleId) await node.setRangeTextStyleIdAsync(seg.start, seg.end, seg.textStyleId);
-      } catch { /* font unavailable or segment changed */ }
+      } catch { partial = true; /* font unavailable or segment changed */ }
     }
   }
-  return true;
+  // Verify what can be compared cheaply; anything that did not come back is reported, not hidden.
+  if (snap.fills && JSON.stringify(n.fills) !== JSON.stringify(snap.fills)) partial = true;
+  if (snap.strokes && JSON.stringify(n.strokes) !== JSON.stringify(snap.strokes)) partial = true;
+  for (const { field, value } of snap.scalars) if (typeof n[field] === "number" && Math.abs(n[field] - value) > 0.001) partial = true;
+  return partial ? "partial" : "ok";
 }
 
 /** Restores every journaled node. Returns counts; clears the journal. */
-export async function undoJournal(): Promise<{ restored: number; skipped: number }> {
-  let restored = 0, skipped = 0;
+export async function undoJournal(): Promise<{ restored: number; partial: number; skipped: number }> {
+  let restored = 0, partial = 0, skipped = 0;
   for (const snap of snapshots.values()) {
-    try { (await restoreNode(snap)) ? restored++ : skipped++; } catch { skipped++; }
+    try {
+      const result = await restoreNode(snap);
+      if (result === "ok") restored++; else if (result === "partial") partial++; else skipped++;
+    } catch { skipped++; }
   }
   snapshots.clear();
-  return { restored, skipped };
+  return { restored, partial, skipped };
 }

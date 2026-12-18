@@ -23,7 +23,7 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Read-only consistency report in Review: unique colors and merge-distance counts, font sizes off the usual scale, spacing off a 4px grid, radii.
 - Optional snap of font sizes and corner radii to a standard scale.
 - Optional "Bind to existing variables with the same value": searches every collection, resolves aliases, binds instead of creating. Strings never match.
-- Second mode (for example Dark): mark base frames, select the matching frames and write their values into the variables bound on the base layers.
+- Second mode (for example Dark): mark base frames, select the matching frames and write their values into the variables bound on the base layers. Layers are paired by name path and type, so extra layers do not shift the pairing.
 
 ### Changed
 
@@ -35,6 +35,9 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- Merge distances (0.5 / 1 / 1.5) are checked against Tailwind gray, slate, blue, red and green scales so adjacent steps (nearest pair 1.6) are never merged. The audit also flags near-duplicate color styles, which are not merged automatically.
+- Variables created before tinted neutrals were named `gray/` (the old `blue/...` names) are reused instead of duplicated, as long as the name was not edited.
+- Undo reports layers that were only partly restored, such as missing fonts.
 - Faintly tinted neutrals (for example `#E5E7EB`, `#FFFFFE`) are named `gray/` or `white` instead of `blue/` or `yellow/`.
 - Design Guide type-sample rows no longer clip large samples; primitive color names in the guide hide the hex/hash tail, since the hex is shown beside them.
 - Startup metadata and read-only previews no longer hold the mutation/scan queue.

@@ -1,4 +1,4 @@
-import { primitiveName, numericPurpose, type NamingMode } from "./naming";
+import { primitiveName, colorPrimitiveName, numericPurpose, type NamingMode } from "./naming";
 import { PlanError } from "./plan-errors";
 import { sanitizeVariableName, buildGridStepName, clusterColors, colorDistance, COMMON_FONT_SIZES, COMMON_RADII, generateGridScale, round, snapToScale, type ColorValue, type GridConfig, type VariableKind } from "./shared";
 
@@ -26,6 +26,16 @@ function validateValue(item: PlannedItem) {
 }
 
 /** Pure preflight shared by preview and execution. Never mutates the Figma file. */
+/** Pre-1.4 name for an untouched generated color name, when it differs from the current one. */
+function legacyColorName(item: { name: string; value: unknown }): string | undefined {
+  const value = item.value as ColorValue;
+  if (!value || typeof value.r !== "number") return undefined;
+  const current = colorPrimitiveName(value);
+  if (sanitizeVariableName(item.name) !== current) return undefined;
+  const legacy = colorPrimitiveName(value, true);
+  return legacy === current ? undefined : legacy;
+}
+
 function findExistingMatch(item: PlannedItem, value: unknown, library: VariableSnapshot[], tolerance: number): VariableSnapshot | undefined {
   return library.find(candidate => {
     if (candidate.type !== item.type) return false;
@@ -50,7 +60,9 @@ export function buildVariablePlan(items: PlannedItem[], options: PlanOptions, ta
     options.colorTolerance ?? 0,
   );
   return included.map(item => {
-    const name = sanitizeVariableName(item.name);
+    let name = sanitizeVariableName(item.name);
+    const legacyName = item.type === "COLOR" ? legacyColorName(item) : undefined;
+    if (legacyName && !byName.has(name) && byName.has(legacyName)) name = legacyName;
     if (!name || name.split("/").some(part => !part.trim())) throw new PlanError("empty_name");
     if (names.has(name)) throw new PlanError("duplicate_name", { name });
     names.add(name);
@@ -72,6 +84,10 @@ export function buildVariablePlan(items: PlannedItem[], options: PlanOptions, ta
     }
     const aliases = options.namingMode === "semantic" || (item.type === "COLOR" && (options.colorAliasEnabled || (options.colorTolerance ?? 0) > 0)) || snap || scaleSnap;
     rootName = aliases ? sanitizeVariableName(rootName ?? primitiveName(item.type, item.category ?? "size", value)) : undefined;
+    if (rootName && item.type === "COLOR") {
+      const legacyRoot = legacyColorName({ ...item, name: rootName, value });
+      if (legacyRoot && !rootsByName.has(rootName) && rootsByName.has(legacyRoot)) rootName = legacyRoot;
+    }
     if (rootName === name) rootName = undefined;
     if (rootName) {
       const root = rootsByName.get(rootName) ?? plannedRoots.get(rootName);
