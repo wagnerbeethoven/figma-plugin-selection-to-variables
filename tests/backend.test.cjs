@@ -329,3 +329,27 @@ test('near-identical colors share one primitive when tolerance is set and layers
   assert.equal(merged[0].valuesByMode.base.id, roots[0].id);
   assert.equal(bound.length, 4, 'every layer is bound');
 });
+
+test('undo restores layers changed by apply and keeps created variables', async () => {
+  const b = backend();
+  const original = [{ type: 'SOLID', color: { r: 26 / 255, g: 26 / 255, b: 26 / 255 } }];
+  const rect = b.frame.children[0];
+  rect.fills = JSON.parse(JSON.stringify(original)); rect.setBoundVariable = () => {}; rect.fillStyleId = '';
+  b.frame.children = [rect];
+  const variables = variableStore(b);
+  b.figma.variables.setBoundVariableForPaint = (paint, field, variable) => ({ ...paint, color: { r: 0, g: 0, b: 0 }, boundVariables: { color: { id: variable.id } } });
+  b.figma.getNodeByIdAsync = async id => (id === 'red' ? rect : null);
+  await b.send({ type: 'scan-selection' });
+  const items = b.messages.find(m => m.type === 'scan-result').items;
+  b.figma.ui.onmessage({ type: 'begin-application' });
+  await b.send({ type: 'create-variables', collectionName: 'Target', modeName: 'Base', bindToSelection: true, items: items.map(i => ({ ...i, include: true })) });
+  assert.notEqual(JSON.stringify(rect.fills), JSON.stringify(original), 'apply changed the layer');
+  const state = b.messages.filter(m => m.type === 'journal-state').pop();
+  assert.equal(state.count, 1);
+  const before = variables.length;
+  await b.send({ type: 'undo-application' });
+  assert.equal(JSON.stringify(rect.fills), JSON.stringify(original), 'fills restored');
+  assert.equal(b.messages.find(m => m.type === 'undo-result').restored, 1);
+  assert.equal(variables.length, before, 'variables are kept');
+  assert.equal(b.messages.filter(m => m.type === 'journal-state').pop().count, 0);
+});

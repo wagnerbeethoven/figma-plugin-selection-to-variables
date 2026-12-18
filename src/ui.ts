@@ -678,6 +678,20 @@ window.addEventListener("message", (event: MessageEvent) => {
     }
     syncCreateActions(); return;
   }
+  if (message.type === "journal-state") {
+    document.getElementById("undoApplyButton")?.remove();
+    if (message.count > 0) {
+      const undo = document.createElement("button");
+      undo.id = "undoApplyButton"; undo.className = "btn-ghost"; undo.style.width = "auto";
+      undo.textContent = t("btn_undo_apply", state.locale, { count: message.count });
+      undo.addEventListener("click", () => { undo.disabled = true; sendPluginMessage({ type: "undo-application" }); });
+      resultEl.append(undo);
+    }
+    return;
+  }
+  if (message.type === "undo-result") {
+    const p = document.createElement("p"); p.textContent = t("undo_result", state.locale, message); resultEl.append(p); return;
+  }
   if (message.type === "creation-summary") {
     const p = document.createElement("p"); p.textContent = t("result_counts", state.locale, message); resultEl.append(p); return;
   }
@@ -1577,6 +1591,7 @@ function requestSelectedCreation(applyToSelection: boolean) {
   }
 
   persistPrefs();
+  if (applyToSelection) sendPluginMessage({ type: "begin-application" });
   setBusy(true, applyToSelection ? "create-apply" : "create", t("btn_create_loading", state.locale));
 
   targets.forEach((target) => {

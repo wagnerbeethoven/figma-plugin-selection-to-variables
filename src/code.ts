@@ -1,3 +1,4 @@
+import { beginJournal, journalNode, journalSize, undoJournal } from "./undo-journal";
 import { generateDesignSystem, type GenerateDesignSystemPayload } from "./design-guide";
 import { PlanError, formatPlanError } from "./plan-errors";
 import { buildVariablePlan, resolveAliasValue, type VariableSnapshot } from "./variable-plan";
@@ -248,6 +249,8 @@ type SavePrefsRequest = {
   };
 };
 
+type JournalRequest = { type: "begin-application" | "undo-application" };
+
 type ResizeWindowRequest = {
   type: "resize-window";
   mode: "default" | "maximized";
@@ -296,6 +299,7 @@ figma.ui.onmessage = (message) => {
     applicationFailures = [];
     try { await handleMessage(message); }
     finally {
+      if (String(message.type).startsWith("create-")) figma.ui.postMessage({ type: "journal-state", count: journalSize() });
       if (typeof message.requestId === "number") figma.ui.postMessage({ type: "operation-complete", requestId: message.requestId, failures: applicationFailures });
       activeRequestId = undefined;
     }
@@ -315,6 +319,7 @@ const handleMessage = async (
     | GenerateDesignSystemPayload
     | LoadPrefsRequest
     | SavePrefsRequest
+    | JournalRequest
     | ResizeWindowRequest
     | OpenUrlRequest
 ) => {
@@ -366,6 +371,15 @@ const handleMessage = async (
       if (message.prefs.namingMode) namingMode = message.prefs.namingMode;
       if (message.prefs.locale) currentLocale = message.prefs.locale;
       await figma.clientStorage.setAsync("ui-prefs", message.prefs);
+      return;
+    }
+
+    if (message.type === "begin-application") { beginJournal(); return; }
+    if (message.type === "undo-application") {
+      const result = await undoJournal();
+      figma.ui.postMessage({ type: "undo-result", ...result });
+      figma.ui.postMessage({ type: "journal-state", count: journalSize() });
+      postFeedback("success", t("backend_undo_done", currentLocale, result));
       return;
     }
 
@@ -1352,6 +1366,7 @@ function bindVariablesToSelection(items: VariableDraft[], variableMap: Map<strin
     for (const binding of item.bindings ?? []) {
       const node = nodes.get(binding.nodeId);
       if (!node) { recordFailure(binding.nodeId, binding.field, "Layer is no longer in the selection."); continue; }
+      journalNode(node);
       if ((binding.field === "fills" || binding.field === "strokes") && binding.field in node) {
         const field = binding.field as "fills" | "strokes";
         const currentPaints = (node as SceneNode & { fills: Paint[]; strokes: Paint[] })[field];
@@ -1779,6 +1794,7 @@ async function applyEffectStylesInNode(
   const candidate = candidateByNodeId.get(node.id);
   const style = candidate ? styleMap.get(candidate.key) : null;
   if (style && "effectStyleId" in node && "effects" in node && Array.isArray(node.effects) && node.effects.length > 0) {
+    journalNode(node);
     try { await (node as SceneNode & { setEffectStyleIdAsync(id: string): Promise<void> }).setEffectStyleIdAsync(style.id); applied += 1; }
     catch (error) { recordFailure(node.name, "effectStyleId", error); }
   }
@@ -1819,6 +1835,7 @@ async function applyColorStylesInNode(
   const candidate = candidateByNodeId.get(node.id);
   const style = candidate ? styleMap.get(candidate.key) : null;
   if (style && "fillStyleId" in node && "fills" in node && Array.isArray(node.fills) && node.fills.length > 0) {
+    journalNode(node);
     try { await (node as SceneNode & { setFillStyleIdAsync(id: string): Promise<void> }).setFillStyleIdAsync(style.id); applied += 1; }
     catch (error) { recordFailure(node.name, "fillStyleId", error); }
   }
@@ -1847,6 +1864,7 @@ async function applyTextStylesInNode(
         continue;
       }
 
+      journalNode(node);
       try { await loadFont(style.fontName); await node.setRangeTextStyleIdAsync(range.start, range.end, style.id); applied += 1; }
       catch (error) { recordFailure(node.name, "textStyleId", error); }
     }
