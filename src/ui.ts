@@ -16,7 +16,7 @@ function finishScan(requestId = activeScanRequestId) {
   scanRecoveryTimer = undefined;
   if (!pendingRequests.size) setBusy(false);
 }
-import { buildExportFilename, buildTokenTree } from "./export-tokens";
+import { buildTokenTree, exportFileInfo, formatTokens, type ExportFormat } from "./export-tokens";
 import { type Locale, SUPPORTED_LOCALES, LOCALE_LABELS, t } from "./i18n";
 import {
   buildGridStepName,
@@ -155,6 +155,7 @@ const namingHelpEl = document.getElementById("namingHelp") as HTMLParagraphEleme
 const colorAliasEnabledEl = document.getElementById("colorAliasEnabled") as HTMLInputElement;
 const colorToleranceEl = document.getElementById("colorTolerance") as HTMLSelectElement;
 const exportButtonEl = document.getElementById("exportButton") as HTMLButtonElement;
+const exportFormatEl = document.getElementById("exportFormat") as HTMLSelectElement;
 const scanButtonEl = document.getElementById("scanButton") as HTMLButtonElement;
 const createButtonEl = document.getElementById("createButton") as HTMLButtonElement;
 const createApplyButtonEl = document.getElementById("createApplyButton") as HTMLButtonElement;
@@ -585,23 +586,21 @@ exportButtonEl.addEventListener("click", () => {
     return;
   }
 
-  const payload = {
-    meta: {
-      collection: getCollectionName(),
-      mode: getModeName() || "Base",
-      exportedAt: new Date().toISOString(),
-      total: exportItems.length
-    },
-    tokens: {} as ReturnType<typeof buildTokenTree>
-  };
-
-  try { payload.tokens = buildTokenTree(exportItems); }
+  const format = (exportFormatEl.value as ExportFormat) || "json";
+  let tokens: ReturnType<typeof buildTokenTree>;
+  try { tokens = buildTokenTree(exportItems); }
   catch (error) { showToast("error", error instanceof Error ? error.message : String(error)); return; }
 
-  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+  const text = formatTokens(tokens, format, {
+    collection: getCollectionName(),
+    mode: getModeName() || "Base",
+    exportedAt: new Date().toISOString(),
+    total: exportItems.length
+  });
+  const { filename, mime } = exportFileInfo(getCollectionName(), format);
+  const blob = new Blob([text], { type: mime });
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
-  const filename = buildExportFilename(getCollectionName());
 
   link.href = url;
   link.download = filename;

@@ -169,3 +169,108 @@ function toHex(value: number): string {
 function isTokenLeaf(value: TokenTree[string]): value is TokenLeaf {
   return Boolean(value) && typeof value === "object" && "value" in value && "type" in value;
 }
+
+export type ExportFormat = "json" | "dtcg" | "css" | "tailwind";
+
+export const EXPORT_FORMATS: ExportFormat[] = ["json", "dtcg", "css", "tailwind"];
+
+type FlatToken = { path: string[]; leaf: TokenLeaf };
+
+function flattenTree(tree: TokenTree, prefix: string[] = [], out: FlatToken[] = []): FlatToken[] {
+  for (const key of Object.keys(tree)) {
+    const node = tree[key];
+    if (isTokenLeaf(node)) out.push({ path: [...prefix, key], leaf: node });
+    else flattenTree(node, [...prefix, key], out);
+  }
+  return out;
+}
+
+const REFERENCE = /^\{([^}]+)\}$/;
+
+function cssName(path: string[]): string {
+  return "--" + path.map(part => slugify(part)).filter(Boolean).join("-");
+}
+
+function isPixelValue(token: FlatToken): boolean {
+  return token.leaf.type === "number";
+}
+
+function cssValue(token: FlatToken, tokens: FlatToken[]): string {
+  const value = token.leaf.value;
+  if (typeof value === "string") {
+    const match = REFERENCE.exec(value);
+    if (match) {
+      const target = tokens.find(other => other.path.join(".") === match[1]);
+      if (target) return `var(${cssName(target.path)})`;
+    }
+    return token.leaf.type === "string" ? JSON.stringify(value) : value;
+  }
+  return isPixelValue(token) ? `${value}px` : String(value);
+}
+
+/** Resolves "{a.b}" references to the final literal; unresolved references return undefined. */
+function resolveLeaf(token: FlatToken, tokens: FlatToken[], depth = 0): string | number | undefined {
+  const value = token.leaf.value;
+  if (typeof value !== "string") return value;
+  const match = REFERENCE.exec(value);
+  if (!match) return value;
+  if (depth > 10) return undefined;
+  const target = tokens.find(other => other.path.join(".") === match[1]);
+  return target ? resolveLeaf(target, tokens, depth + 1) : undefined;
+}
+
+function tailwindKey(path: string[]): string {
+  const drop = new Set(["primitive", "color", "colors", "spacing", "radius", "font-size", "typography", "layout", "shape", "gap", "padding"]);
+  const parts = path.filter(part => !drop.has(part));
+  return slugify((parts.length ? parts : path).join("-"));
+}
+
+export function formatTokens(tree: TokenTree, format: ExportFormat, meta?: Record<string, unknown>): string {
+  const tokens = flattenTree(tree);
+  if (format === "json") return JSON.stringify({ meta, tokens: tree }, null, 2);
+
+  if (format === "dtcg") {
+    const out: Record<string, unknown> = {};
+    for (const { path, leaf } of tokens) {
+      let node = out;
+      path.slice(0, -1).forEach(part => { node = (node[part] ??= {}) as Record<string, unknown>; });
+      const isRef = typeof leaf.value === "string" && REFERENCE.test(leaf.value);
+      const type = leaf.type === "number" ? "dimension" : leaf.type;
+      node[path[path.length - 1]] = {
+        $value: leaf.type === "number" && !isRef ? `${leaf.value}px` : leaf.value,
+        $type: type,
+        ...(leaf.description ? { $description: leaf.description } : {}),
+      };
+    }
+    return JSON.stringify(out, null, 2);
+  }
+
+  if (format === "css") {
+    const lines = tokens.map(token => `  ${cssName(token.path)}: ${cssValue(token, tokens)};`);
+    return `:root {\n${lines.join("\n")}\n}\n`;
+  }
+
+  const colors: Record<string, string> = {}, spacing: Record<string, string> = {}, borderRadius: Record<string, string> = {}, fontSize: Record<string, string> = {};
+  for (const token of tokens) {
+    const value = resolveLeaf(token, tokens);
+    if (value === undefined) continue;
+    const joined = token.path.join("/");
+    const key = tailwindKey(token.path);
+    if (!key) continue;
+    if (token.leaf.type === "color") colors[key] = String(value);
+    else if (token.leaf.type === "number" && /radius/.test(joined)) borderRadius[key] = `${value}px`;
+    else if (token.leaf.type === "number" && /font-size/.test(joined)) fontSize[key] = `${value}px`;
+    else if (token.leaf.type === "number" && /spacing|gap|padding/.test(joined)) spacing[key] = `${value}px`;
+  }
+  const extend: Record<string, Record<string, string>> = { colors, spacing, borderRadius, fontSize };
+  for (const k of Object.keys(extend)) if (!Object.keys(extend[k]).length) delete extend[k];
+  return `/** @type {import('tailwindcss').Config} */\nmodule.exports = {\n  theme: {\n    extend: ${JSON.stringify(extend, null, 2).replace(/\n/g, "\n    ")}\n  }\n};\n`;
+}
+
+export function exportFileInfo(collectionName: string, format: ExportFormat): { filename: string; mime: string } {
+  const base = slugify(collectionName || "raw-variables");
+  if (format === "css") return { filename: `${base}.tokens.css`, mime: "text/css" };
+  if (format === "tailwind") return { filename: `${base}.tailwind.config.js`, mime: "text/javascript" };
+  if (format === "dtcg") return { filename: `${base}.dtcg.tokens.json`, mime: "application/json" };
+  return { filename: buildExportFilename(collectionName), mime: "application/json" };
+}

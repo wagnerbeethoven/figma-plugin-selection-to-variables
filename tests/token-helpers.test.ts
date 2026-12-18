@@ -25,6 +25,7 @@ import {
 import {
   buildExportFilename,
   buildTokenTree,
+  formatTokens,
   mapTokenType,
   serializeValue,
 } from "../src/export-tokens";
@@ -369,4 +370,27 @@ test("variable plan aliases near-identical colors to one primitive when toleranc
   const on = buildVariablePlan(items, { colorTolerance: 1 }, [], []);
   assert.equal(on[1].rootName, on[0].rootName);
   assert.deepEqual(on[1].value, c(26));
+});
+
+test("formatTokens renders CSS variables, DTCG and Tailwind from one token tree", () => {
+  const items = [
+    { name: "primitive/color/blue/500", type: "COLOR" as const, category: "c", description: "", occurrences: 1, sources: [], value: { r: 0, g: 0, b: 1, a: 1 }, primitiveName: "primitive/color/blue/500" },
+    { name: "color/action/primary", type: "COLOR" as const, category: "c", description: "", occurrences: 1, sources: [], value: { r: 0, g: 0, b: 1, a: 1 }, primitiveName: "primitive/color/blue/500" },
+    { name: "primitive/spacing/16", type: "FLOAT" as const, category: "s", description: "", occurrences: 1, sources: [], value: 16, primitiveName: "primitive/spacing/16" },
+    { name: "primitive/radius/8", type: "FLOAT" as const, category: "r", description: "", occurrences: 1, sources: [], value: 8, primitiveName: "primitive/radius/8" },
+  ];
+  const tree = buildTokenTree(items);
+  const css = formatTokens(tree, "css");
+  assert.match(css, /--primitive-color-blue-500: #0000ff;/);
+  assert.match(css, /--color-action-primary: var\(--primitive-color-blue-500\);/);
+  assert.match(css, /--primitive-spacing-16: 16px;/);
+  const dtcg = JSON.parse(formatTokens(tree, "dtcg"));
+  assert.equal(dtcg.color.action.primary.$value, "{primitive.color.blue.500}");
+  assert.equal(dtcg.primitive.spacing["16"].$value, "16px");
+  assert.equal(dtcg.primitive.spacing["16"].$type, "dimension");
+  const tw = formatTokens(tree, "tailwind");
+  assert.match(tw, /"blue-500": "#0000ff"/);
+  assert.match(tw, /"16": "16px"/);
+  assert.match(tw, /borderRadius/);
+  assert.equal(JSON.parse(formatTokens(tree, "json", { total: 4 })).meta.total, 4);
 });
