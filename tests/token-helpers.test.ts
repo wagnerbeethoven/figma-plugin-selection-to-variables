@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { selectReviewedCandidates } from "../src/operations";
 import { reconcileReview, matchesSearch } from "../src/review";
 import { buildVariablePlan, resolveAliasValue } from "../src/variable-plan";
+import { buildAuditReport } from "../src/audit";
 import { primitiveName, suggestedName, semanticContext, disambiguateTokenNames } from "../src/naming";
 
 import {
@@ -393,4 +394,24 @@ test("formatTokens renders CSS variables, DTCG and Tailwind from one token tree"
   assert.match(tw, /"16": "16px"/);
   assert.match(tw, /borderRadius/);
   assert.equal(JSON.parse(formatTokens(tree, "json", { total: 4 })).meta.total, 4);
+});
+
+test("buildAuditReport summarizes colors, font sizes, spacing and radii", () => {
+  const c = (g: number) => ({ r: g / 255, g: g / 255, b: g / 255, a: 1 });
+  const items = [
+    { id: "c1", type: "COLOR" as const, category: "x", value: c(26), occurrences: 5 },
+    { id: "c2", type: "COLOR" as const, category: "x", value: c(28), occurrences: 1 },
+    { id: "c3", type: "COLOR" as const, category: "x", value: c(200), occurrences: 1 },
+    { id: "f1", type: "FLOAT" as const, category: "typography/font-size", value: 14 },
+    { id: "f2", type: "FLOAT" as const, category: "typography/font-size", value: 15 },
+    { id: "s1", type: "FLOAT" as const, category: "layout/gap", value: 8 },
+    { id: "s2", type: "FLOAT" as const, category: "layout/gap", value: 10 },
+    { id: "r1", type: "FLOAT" as const, category: "shape/radius", value: 6 },
+  ];
+  const report = buildAuditReport(items);
+  assert.equal(report.colors.unique, 3);
+  assert.equal(report.colors.low, 1);
+  assert.deepEqual(report.fontSizes, { unique: 2, offScale: [15] });
+  assert.deepEqual(report.spacing, { unique: 2, offGrid: [10] });
+  assert.equal(report.radii.unique, 1);
 });
