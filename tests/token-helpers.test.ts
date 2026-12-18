@@ -427,3 +427,25 @@ test("variable plan snaps font sizes and radii to a standard scale and aliases t
   const off = buildVariablePlan([mk("a", "typography/font-size", 15)], {}, [], []);
   assert.equal(off[0].value, 15);
 });
+
+test("variable plan links items to existing variables with the same value when matchExisting is on", () => {
+  const blue = { r: 0.1, g: 0.2, b: 0.9, a: 1 };
+  const item = { id: "a", name: "color/new", type: "COLOR" as const, value: blue, include: true, category: "x" };
+  const num = { id: "n", name: "space/new", type: "FLOAT" as const, value: 16, include: true, category: "layout/gap" };
+  const text = { id: "t", name: "text/new", type: "STRING" as const, value: "Hi", include: true, category: "x" };
+  const library = [
+    { id: "L1", name: "brand/primary", type: "COLOR", value: { ...blue } },
+    { id: "L2", name: "space/4", type: "FLOAT", value: 16 },
+    { id: "L3", name: "copy/hi", type: "STRING", value: "Hi" },
+  ];
+  const on = buildVariablePlan([item, num, text], { matchExisting: true }, [], [], library);
+  assert.deepEqual([on[0].action, on[0].linkedName], ["link", "brand/primary"]);
+  assert.deepEqual([on[1].action, on[1].linkedId], ["link", "L2"]);
+  assert.equal(on[2].action, "create", "strings are never matched");
+  const off = buildVariablePlan([item, num], {}, [], [], library);
+  assert.equal(off[0].action, "create");
+  const near = buildVariablePlan([{ ...item, value: { ...blue, b: 0.905 } }], { matchExisting: true, colorTolerance: 2 }, [], [], library);
+  assert.equal(near[0].action, "link");
+  const far = buildVariablePlan([{ ...item, value: { ...blue, b: 0.905 } }], { matchExisting: true }, [], [], library);
+  assert.equal(far[0].action, "create", "without tolerance only identical colors match");
+});

@@ -1,11 +1,11 @@
 import { primitiveName, numericPurpose, type NamingMode } from "./naming";
 import { PlanError } from "./plan-errors";
-import { sanitizeVariableName, buildGridStepName, clusterColors, COMMON_FONT_SIZES, COMMON_RADII, generateGridScale, round, snapToScale, type ColorValue, type GridConfig, type VariableKind } from "./shared";
+import { sanitizeVariableName, buildGridStepName, clusterColors, colorDistance, COMMON_FONT_SIZES, COMMON_RADII, generateGridScale, round, snapToScale, type ColorValue, type GridConfig, type VariableKind } from "./shared";
 
 export type PlannedItem = { id: string; name: string; type: VariableKind; value: unknown; include: boolean; category?: string; primitiveName?: string; occurrences?: number };
 export type VariableSnapshot = { id: string; name: string; type: string; value: unknown };
-export type PlanOptions = { namingMode?: NamingMode; colorAliasEnabled?: boolean; colorTolerance?: number; scaleSnap?: boolean; gridConfig?: GridConfig };
-export type PlanEntry = { item: PlannedItem; name: string; value: unknown; rootName?: string; action: "create" | "reuse" | "update" };
+export type PlanOptions = { namingMode?: NamingMode; colorAliasEnabled?: boolean; colorTolerance?: number; scaleSnap?: boolean; matchExisting?: boolean; gridConfig?: GridConfig };
+export type PlanEntry = { item: PlannedItem; name: string; value: unknown; rootName?: string; action: "create" | "reuse" | "update" | "link"; linkedId?: string; linkedName?: string };
 
 export function equalValues(a: unknown, b: unknown): boolean {
   if (a && b && typeof a === "object" && typeof b === "object") {
@@ -26,7 +26,20 @@ function validateValue(item: PlannedItem) {
 }
 
 /** Pure preflight shared by preview and execution. Never mutates the Figma file. */
-export function buildVariablePlan(items: PlannedItem[], options: PlanOptions, target: VariableSnapshot[], roots: VariableSnapshot[]): PlanEntry[] {
+function findExistingMatch(item: PlannedItem, value: unknown, library: VariableSnapshot[], tolerance: number): VariableSnapshot | undefined {
+  return library.find(candidate => {
+    if (candidate.type !== item.type) return false;
+    if (item.type === "COLOR") {
+      const a = candidate.value as { r?: number; g?: number; b?: number; a?: number } | undefined;
+      if (!a || typeof a.r !== "number" || typeof a.g !== "number" || typeof a.b !== "number") return false;
+      return colorDistance({ r: a.r, g: a.g, b: a.b, a: a.a ?? 1 }, value as ColorValue) <= Math.max(tolerance, 0.05);
+    }
+    return equalValues(candidate.value, value);
+  });
+}
+
+/** library: variables from the whole file with their resolved value, used only when options.matchExisting is set. */
+export function buildVariablePlan(items: PlannedItem[], options: PlanOptions, target: VariableSnapshot[], roots: VariableSnapshot[], library: VariableSnapshot[] = []): PlanEntry[] {
   const names = new Set<string>(), plannedRoots = new Map<string, { type: string; value: unknown }>();
   const byName = new Map(target.map(v => [v.name, v]));
   const rootsByName = new Map(roots.map(v => [v.name, v]));
@@ -66,6 +79,10 @@ export function buildVariablePlan(items: PlannedItem[], options: PlanOptions, ta
       plannedRoots.set(rootName, { type: item.type, value });
     }
     const existing = byName.get(name);
+    if (options.matchExisting && !existing && item.type !== "STRING") {
+      const match = findExistingMatch(item, value, library.filter(v => !byName.has(v.name) || byName.get(v.name)!.id !== v.id), options.colorTolerance ?? 0);
+      if (match) return { item, name, value, action: "link" as const, linkedId: match.id, linkedName: match.name };
+    }
     if (existing && existing.type !== item.type) throw new PlanError("type_conflict", { name });
     const root = rootName ? rootsByName.get(rootName) : undefined;
     const desired = rootName ? { type: "VARIABLE_ALIAS", id: root?.id ?? `new:${rootName}` } : value;

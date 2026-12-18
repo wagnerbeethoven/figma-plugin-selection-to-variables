@@ -353,3 +353,24 @@ test('undo restores layers changed by apply and keeps created variables', async 
   assert.equal(variables.length, before, 'variables are kept');
   assert.equal(b.messages.filter(m => m.type === 'journal-state').pop().count, 0);
 });
+
+test('matchExisting binds layers to an existing variable instead of creating one', async () => {
+  const b = backend();
+  const rect = b.frame.children[0];
+  rect.fills = [{ type: 'SOLID', color: { r: 0.1, g: 0.2, b: 0.9 } }];
+  b.frame.children = [rect];
+  const variables = variableStore(b);
+  const designerCollection = { id: 'ds', name: 'Design System', modes: [{ modeId: 'ds-m', name: 'Light' }] };
+  const existing = { id: 'brand', name: 'brand/primary', variableCollectionId: 'ds', resolvedType: 'COLOR', valuesByMode: { 'ds-m': { r: 0.1, g: 0.2, b: 0.9, a: 1 } } };
+  const baseCollections = await b.figma.variables.getLocalVariableCollectionsAsync();
+  baseCollections.push(designerCollection); variables.push(existing);
+  const bound = [];
+  b.figma.variables.setBoundVariableForPaint = (paint, field, variable) => { bound.push(variable.name); return paint; };
+  b.figma.getNodeByIdAsync = async () => rect;
+  await b.send({ type: 'scan-selection' });
+  const items = b.messages.find(m => m.type === 'scan-result').items;
+  await b.send({ type: 'create-variables', collectionName: 'Target', modeName: 'Base', bindToSelection: true, matchExisting: true, items: items.map(i => ({ ...i, include: true })) });
+  assert.equal(variables.length, 1, 'no new variable is created');
+  assert.deepEqual(bound, ['brand/primary']);
+  assert.equal(b.messages.find(m => m.type === 'creation-summary').linked, 1);
+});

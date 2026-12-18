@@ -100,6 +100,7 @@ type UiPrefs = {
   colorAliasEnabled?: boolean;
   colorTolerance?: string;
   scaleSnap?: boolean;
+  matchExisting?: boolean;
 };
 
 type UiCollectionOption = {
@@ -157,6 +158,7 @@ const gridCustomStepsEl = document.getElementById("gridCustomSteps") as HTMLInpu
 const namingModeEl = document.getElementById("namingMode") as HTMLSelectElement;
 const namingHelpEl = document.getElementById("namingHelp") as HTMLParagraphElement;
 const colorAliasEnabledEl = document.getElementById("colorAliasEnabled") as HTMLInputElement;
+const matchExistingEl = document.getElementById("matchExistingEnabled") as HTMLInputElement;
 const scaleSnapEl = document.getElementById("scaleSnapEnabled") as HTMLInputElement;
 const colorToleranceEl = document.getElementById("colorTolerance") as HTMLSelectElement;
 const exportButtonEl = document.getElementById("exportButton") as HTMLButtonElement;
@@ -511,7 +513,7 @@ generateButtonEl.addEventListener("click", () => {
 function getGuideItems() {
   const byId = new Map(state.items.map(item => [item.id, item]));
   return buildVariablePlan(state.items.filter(i => (i.group === "colors" && guideSections.has("colors")) || (i.group === "sizes" && ["spacing", "radius"].includes(numericPurpose(i.category)) && guideSections.has(numericPurpose(i.category)))), {
-    namingMode: namingModeEl.value as NamingMode, gridConfig: getGridConfig(), colorAliasEnabled: getColorAliasEnabled(), colorTolerance: getColorTolerance(), scaleSnap: scaleSnapEl.checked
+    namingMode: namingModeEl.value as NamingMode, gridConfig: getGridConfig(), colorAliasEnabled: getColorAliasEnabled(), colorTolerance: getColorTolerance(), scaleSnap: scaleSnapEl.checked, matchExisting: matchExistingEl.checked
   }, [], []).map(entry => ({ ...entry.item, group: byId.get(entry.item.id)!.group, category: entry.item.category ?? "", name: entry.name, value: entry.value, primitiveName: entry.rootName }));
 }
 
@@ -661,11 +663,11 @@ window.addEventListener("message", (event: MessageEvent) => {
     previewEl.replaceChildren();
     if (message.error) { showPreviewRecovery(formatPlanError(message.errorDetail ?? message.error, state.locale)); }
     else {
-      const entries = message.entries as Array<{name:string;action:string;primitive?:string}>;
-      const counts = { create: 0, reuse: 0, update: 0 };
+      const entries = message.entries as Array<{name:string;action:string;primitive?:string;linked?:string}>;
+      const counts = { create: 0, reuse: 0, update: 0, link: 0 };
       entries.forEach(entry => { counts[entry.action as keyof typeof counts]++; });
       const summary = document.createElement("p");
-      summary.textContent = t("preview_counts", state.locale, counts); previewEl.append(summary);
+      summary.textContent = t("preview_counts", state.locale, counts) + (counts.link ? " " + t("preview_linked", state.locale, counts) : ""); previewEl.append(summary);
       const included = state.items.filter(item => item.include);
       const bound = included.reduce((n, item) => n + item.bindings.length, 0);
       const layers = new Set(included.flatMap(item => item.bindings.map(binding => binding.nodeId))).size;
@@ -681,7 +683,7 @@ window.addEventListener("message", (event: MessageEvent) => {
       details.addEventListener("toggle", () => {
         if (!details.open || populated) return;
         populated = true;
-        renderPagedList(entries, list, entry => { const li = document.createElement("li"); li.textContent = `${t("preview_" + entry.action, state.locale)}: ${entry.name}${entry.primitive ? " → " + entry.primitive : ""}`; return li; }, "ul", 100);
+        renderPagedList(entries, list, entry => { const li = document.createElement("li"); li.textContent = `${t("preview_" + entry.action, state.locale)}: ${entry.name}${entry.linked ? " → " + entry.linked : entry.primitive ? " → " + entry.primitive : ""}`; return li; }, "ul", 100);
       });
       details.append(list); previewEl.append(details);
     }
@@ -890,6 +892,7 @@ colorAliasEnabledEl.addEventListener("change", () => {
   render();
 });
 scaleSnapEl.addEventListener("change", () => { persistPrefs(); render(); scheduleImpactPreview(); });
+matchExistingEl.addEventListener("change", () => { persistPrefs(); scheduleImpactPreview(); });
 colorToleranceEl.addEventListener("change", () => {
   persistPrefs();
   render();
@@ -1441,7 +1444,8 @@ function persistPrefs() {
       gridCustomSteps: gridCustomStepsEl.value,
       colorAliasEnabled: colorAliasEnabledEl.checked,
       colorTolerance: colorToleranceEl.value,
-      scaleSnap: scaleSnapEl.checked
+      scaleSnap: scaleSnapEl.checked,
+      matchExisting: matchExistingEl.checked
     } as UiPrefs
   });
 }
@@ -1516,6 +1520,7 @@ function applyPrefs(prefs: Partial<UiPrefs>) {
   if (typeof prefs.gridBaseUnit === "string") gridBaseUnitSelectEl.value = prefs.gridBaseUnit;
   if (typeof prefs.gridCustomSteps === "string") gridCustomStepsEl.value = prefs.gridCustomSteps;
   if (typeof prefs.colorAliasEnabled === "boolean") colorAliasEnabledEl.checked = prefs.colorAliasEnabled;
+  if (typeof prefs.matchExisting === "boolean") matchExistingEl.checked = prefs.matchExisting;
   if (typeof prefs.scaleSnap === "boolean") scaleSnapEl.checked = prefs.scaleSnap;
   if (typeof prefs.colorTolerance === "string" && Array.from(colorToleranceEl.options).some(o => o.value === prefs.colorTolerance)) colorToleranceEl.value = prefs.colorTolerance;
   updateGridConfigVisibility();
@@ -1553,7 +1558,7 @@ function requestImpactPreview() {
     showPreviewRecovery(t("preview_timeout", state.locale));
     syncCreateActions();
   }, 15000);
-  sendPluginMessage({ type: "preview-variables", requestId: previewRequestId, collectionName: getCollectionName(), modeName: getModeName(), bindToSelection: false, items: state.items, namingMode: namingModeEl.value, gridConfig: getGridConfig(), colorAliasEnabled: getColorAliasEnabled(), colorTolerance: getColorTolerance(), scaleSnap: scaleSnapEl.checked });
+  sendPluginMessage({ type: "preview-variables", requestId: previewRequestId, collectionName: getCollectionName(), modeName: getModeName(), bindToSelection: false, items: state.items, namingMode: namingModeEl.value, gridConfig: getGridConfig(), colorAliasEnabled: getColorAliasEnabled(), colorTolerance: getColorTolerance(), scaleSnap: scaleSnapEl.checked, matchExisting: matchExistingEl.checked });
 }
 
 function clearPreviewRecovery() {
@@ -1582,7 +1587,7 @@ function requestVariableCreation(bindToSelection: boolean) {
     items: state.items,
     gridConfig: getGridConfig(),
     namingMode: namingModeEl.value as NamingMode,
-    colorAliasEnabled: getColorAliasEnabled(), colorTolerance: getColorTolerance(), scaleSnap: scaleSnapEl.checked
+    colorAliasEnabled: getColorAliasEnabled(), colorTolerance: getColorTolerance(), scaleSnap: scaleSnapEl.checked, matchExisting: matchExistingEl.checked
   });
 }
 

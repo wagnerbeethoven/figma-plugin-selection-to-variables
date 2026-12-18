@@ -199,6 +199,7 @@ type CreatePayload = {
   colorAliasEnabled?: boolean;
   colorTolerance?: number;
   scaleSnap?: boolean;
+  matchExisting?: boolean;
 };
 
 type CreateTextStylesPayload = {
@@ -886,7 +887,19 @@ async function prepareVariablePlan(payload: CreatePayload) {
   const primitives = collections.find(c => c.name === "Primitives");
   const rootMode = primitives?.modes.find(m => m.name === "Value")?.modeId ?? primitives?.modes[0]?.modeId;
   const snapshot = (collectionId: string | undefined, mode: string | undefined): VariableSnapshot[] => allVars.filter(v => v.variableCollectionId === collectionId).map(v => ({ id: v.id, name: v.name, type: v.resolvedType, value: mode ? v.valuesByMode[mode] : undefined }));
-  const plan = buildVariablePlan(payload.items, payload, snapshot(target?.id, modeId), snapshot(primitives?.id, rootMode));
+  let library: VariableSnapshot[] = [];
+  if (payload.matchExisting) {
+    const byId = new Map(allVars.map(v => [v.id, v]));
+    const collectionById = new Map(collections.map(c => [c.id, c]));
+    const modeFor = (v: Variable) => collectionById.get(v.variableCollectionId)?.modes[0]?.modeId;
+    const resolved = allVars.map(v => {
+      let value: unknown; try { value = resolveAliasValue(v, byId, modeFor); } catch { value = undefined; }
+      return { id: v.id, name: v.name, type: v.resolvedType as string, value, primitive: collectionById.get(v.variableCollectionId)?.name === "Primitives" };
+    }).filter(v => v.value !== undefined);
+    // Designer-made variables first, generated primitives last.
+    library = [...resolved.filter(v => !v.primitive), ...resolved.filter(v => v.primitive)].map(({ primitive, ...rest }) => rest);
+  }
+  const plan = buildVariablePlan(payload.items, payload, snapshot(target?.id, modeId), snapshot(primitives?.id, rootMode), library);
   return { plan, collectionName, modeName, allVars };
 }
 
@@ -894,7 +907,7 @@ async function previewVariables(payload: CreatePayload & { requestId?: number })
   const requestId = payload.requestId;
   try {
     const { plan } = await prepareVariablePlan(payload);
-    figma.ui.postMessage({ type: "creation-preview", entries: plan.map(entry => ({ name: entry.name, action: entry.action, primitive: entry.rootName })), requestId });
+    figma.ui.postMessage({ type: "creation-preview", entries: plan.map(entry => ({ name: entry.name, action: entry.action, primitive: entry.rootName, linked: entry.linkedName })), requestId });
   } catch (error) {
     figma.ui.postMessage({ type: "creation-preview", error: formatPlanError(error, currentLocale), errorDetail: error instanceof PlanError ? error.detail() : undefined, requestId });
   } finally {
@@ -915,7 +928,13 @@ async function createVariables(payload: CreatePayload) {
   const includedItems = payload.items.filter(item => item.include);
   const primitiveStats = { primitivesCreated: 0 };
   let created = 0, reused = 0, updated = 0;
+  let linked = 0;
   for (const entry of plan) {
+    if (entry.action === "link") {
+      const existingVariable = allVars.find(v => v.id === entry.linkedId);
+      if (existingVariable) { createdVariables.set(entry.item.id, existingVariable); linked++; }
+      continue;
+    }
     let value = entry.value as VariableValue;
     if (entry.rootName && primitives) {
       let root = rootsByName.get(entry.rootName);
@@ -946,7 +965,7 @@ async function createVariables(payload: CreatePayload) {
     "success",
     t("backend_variables_created", currentLocale, { created, reused, collection: collectionName }) + bindMessage + primitivesMessage
   );
-  figma.ui.postMessage({ type: "creation-summary", created, reused, updated, applied: bound, primitivesCreated: primitiveStats.primitivesCreated });
+  figma.ui.postMessage({ type: "creation-summary", created, reused, updated, linked, applied: bound, primitivesCreated: primitiveStats.primitivesCreated });
   await postCollectionsData();
 }
 
