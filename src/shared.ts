@@ -175,3 +175,49 @@ export function buildGridStepName(step: number): string {
 export function buildPaletteRootName(bucket: string): string {
   return `primitive/color/${bucket}`;
 }
+
+export type ColorValue = { r: number; g: number; b: number; a: number };
+
+function srgbToLinear(c: number): number {
+  return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+}
+
+function toOklab(c: ColorValue): [number, number, number] {
+  const r = srgbToLinear(c.r), g = srgbToLinear(c.g), b = srgbToLinear(c.b);
+  const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
+  const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
+  const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+  return [
+    0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s,
+    1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s,
+    0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s,
+  ];
+}
+
+/** Perceptual distance in OKLab, scaled x100 (about 1 = barely noticeable). Alpha must match; different alpha returns Infinity. */
+export function colorDistance(a: ColorValue, b: ColorValue): number {
+  if (Math.abs(a.a - b.a) > 0.0005) return Infinity;
+  const [l1, a1, b1] = toOklab(a), [l2, a2, b2] = toOklab(b);
+  return 100 * Math.sqrt((l1 - l2) ** 2 + (a1 - a2) ** 2 + (b1 - b2) ** 2);
+}
+
+/** Greedy clustering: most frequent colors become representatives; others within tolerance map to the nearest one. Returns id -> representative color. Tolerance <= 0 returns an empty map. */
+export function clusterColors(
+  entries: Array<{ id: string; value: ColorValue; weight: number }>,
+  tolerance: number,
+): Map<string, ColorValue> {
+  const result = new Map<string, ColorValue>();
+  if (!(tolerance > 0)) return result;
+  const sorted = [...entries].sort((x, y) => y.weight - x.weight || x.id.localeCompare(y.id));
+  const reps: ColorValue[] = [];
+  for (const entry of sorted) {
+    let best: ColorValue | undefined, bestDistance = Infinity;
+    for (const rep of reps) {
+      const d = colorDistance(entry.value, rep);
+      if (d < bestDistance) { best = rep; bestDistance = d; }
+    }
+    if (best && bestDistance <= tolerance) result.set(entry.id, best);
+    else reps.push(entry.value);
+  }
+  return result;
+}

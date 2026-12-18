@@ -1,10 +1,10 @@
 import { primitiveName, numericPurpose, type NamingMode } from "./naming";
 import { PlanError } from "./plan-errors";
-import { sanitizeVariableName, buildGridStepName, generateGridScale, round, snapToScale, type GridConfig, type VariableKind } from "./shared";
+import { sanitizeVariableName, buildGridStepName, clusterColors, generateGridScale, round, snapToScale, type ColorValue, type GridConfig, type VariableKind } from "./shared";
 
-export type PlannedItem = { id: string; name: string; type: VariableKind; value: unknown; include: boolean; category?: string; primitiveName?: string };
+export type PlannedItem = { id: string; name: string; type: VariableKind; value: unknown; include: boolean; category?: string; primitiveName?: string; occurrences?: number };
 export type VariableSnapshot = { id: string; name: string; type: string; value: unknown };
-export type PlanOptions = { namingMode?: NamingMode; colorAliasEnabled?: boolean; gridConfig?: GridConfig };
+export type PlanOptions = { namingMode?: NamingMode; colorAliasEnabled?: boolean; colorTolerance?: number; gridConfig?: GridConfig };
 export type PlanEntry = { item: PlannedItem; name: string; value: unknown; rootName?: string; action: "create" | "reuse" | "update" };
 
 export function equalValues(a: unknown, b: unknown): boolean {
@@ -30,13 +30,20 @@ export function buildVariablePlan(items: PlannedItem[], options: PlanOptions, ta
   const names = new Set<string>(), plannedRoots = new Map<string, { type: string; value: unknown }>();
   const byName = new Map(target.map(v => [v.name, v]));
   const rootsByName = new Map(roots.map(v => [v.name, v]));
-  return items.filter(item => item.include).map(item => {
-    validateValue(item);
+  const included = items.filter(item => item.include);
+  included.forEach(validateValue);
+  const merged = clusterColors(
+    included.filter(item => item.type === "COLOR").map(item => ({ id: item.id, value: item.value as ColorValue, weight: item.occurrences ?? 1 })),
+    options.colorTolerance ?? 0,
+  );
+  return included.map(item => {
     const name = sanitizeVariableName(item.name);
     if (!name || name.split("/").some(part => !part.trim())) throw new PlanError("empty_name");
     if (names.has(name)) throw new PlanError("duplicate_name", { name });
     names.add(name);
     let value = item.value, rootName = item.primitiveName;
+    const mergedColor = merged.get(item.id);
+    if (mergedColor) { value = mergedColor; rootName = primitiveName("COLOR", item.category ?? "", mergedColor); }
     const snap = item.type === "FLOAT" && numericPurpose(item.category ?? "") === "spacing" && options.gridConfig?.enabled;
     if (snap) {
       const cfg = options.gridConfig!;
@@ -44,7 +51,7 @@ export function buildVariablePlan(items: PlannedItem[], options: PlanOptions, ta
       value = cfg.snapMode === "exact" ? round(Number(value)) : snapToScale(Number(value), generateGridScale(cfg.baseUnit, cfg.customSteps));
       rootName = buildGridStepName(Number(value));
     }
-    const aliases = options.namingMode === "semantic" || (item.type === "COLOR" && options.colorAliasEnabled) || snap;
+    const aliases = options.namingMode === "semantic" || (item.type === "COLOR" && (options.colorAliasEnabled || (options.colorTolerance ?? 0) > 0)) || snap;
     rootName = aliases ? sanitizeVariableName(rootName ?? primitiveName(item.type, item.category ?? "size", value)) : undefined;
     if (rootName === name) rootName = undefined;
     if (rootName) {

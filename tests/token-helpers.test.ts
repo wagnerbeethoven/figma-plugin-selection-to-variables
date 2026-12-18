@@ -8,6 +8,7 @@ import { primitiveName, suggestedName, semanticContext, disambiguateTokenNames }
 import {
   type VariableKind,
   buildGridStepName,
+  clusterColors,
   buildPaletteRootName,
   buildVariableLookupKey,
   ensureUniqueVariableName,
@@ -332,4 +333,31 @@ test("alias resolution follows modes and detects cycles", () => {
   assert.equal(resolveAliasValue(alias,vars,v=>v.id==='alias'?'dark':'value'),16);
   vars.set("root",{id:"root",valuesByMode:{value:{type:"VARIABLE_ALIAS",id:"alias"}}});
   assert.throws(()=>resolveAliasValue(alias,vars,v=>v.id==='alias'?'dark':'value'),/Cyclic/);
+});
+
+test("clusterColors merges near-identical colors into the most frequent one", () => {
+  const c = (hex: number, a = 1) => ({ r: ((hex >> 16) & 255) / 255, g: ((hex >> 8) & 255) / 255, b: (hex & 255) / 255, a });
+  const entries = [
+    { id: "a", value: c(0x1a1a1a), weight: 10 },
+    { id: "b", value: c(0x1b1b1b), weight: 2 },
+    { id: "c", value: c(0xff0000), weight: 5 },
+    { id: "d", value: c(0x1a1a1a, 0.5), weight: 1 },
+  ];
+  assert.equal(clusterColors(entries, 0).size, 0);
+  const merged = clusterColors(entries, 1);
+  assert.deepEqual(merged.get("b"), c(0x1a1a1a));
+  assert.equal(merged.has("a"), false);
+  assert.equal(merged.has("c"), false);
+  assert.equal(merged.has("d"), false);
+});
+
+test("variable plan aliases near-identical colors to one primitive when tolerance is set", () => {
+  const c = (g: number) => ({ r: g / 255, g: g / 255, b: g / 255, a: 1 });
+  const mk = (id: string, g: number, occurrences: number) => ({ id, name: "color/" + id, type: "COLOR" as const, value: c(g), include: true, category: "surface", occurrences, primitiveName: primitiveName("COLOR", "surface", c(g)) });
+  const items = [mk("a", 26, 10), mk("b", 27, 2)];
+  const off = buildVariablePlan(items, { colorAliasEnabled: true }, [], []);
+  assert.notEqual(off[0].rootName, off[1].rootName);
+  const on = buildVariablePlan(items, { colorTolerance: 1 }, [], []);
+  assert.equal(on[1].rootName, on[0].rootName);
+  assert.deepEqual(on[1].value, c(26));
 });
