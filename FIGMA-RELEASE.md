@@ -30,6 +30,9 @@ Version 1.4.0
 - Added primitive and semantic naming with shared primitive aliases.
 - Added token/style search and paginated review that preserves edits and inclusion.
 - Added optional merging of near-identical colors (Off/Low/Medium/High) and a preview of how many layers will be bound.
+- Added export to DTCG / Style Dictionary, CSS variables and Tailwind config, plus an undo for the last application to layers.
+- Added a consistency report, optional snapping of font sizes and radii to a standard scale, and binding to existing variables with the same value.
+- Added a second-mode workflow (for example Dark) from matching frames.
 - Added creation validation, retryable previews and persistent application results.
 - Improved the Design Guide with section choices, final spacing values, full token paths and primitive references.
 - Added translated documentation, generation progress and unavailable-font warnings.

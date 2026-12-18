@@ -1191,6 +1191,19 @@
           <p class="summary-text" data-i18n="step3_desc">Choose what to create from the scanned tokens:</p>
 
           <div id="creationPreview" class="summary-text" aria-live="polite"></div>
+          <details id="modePanel" class="audit-report">
+            <summary data-i18n="mode_title">Add a second mode (for example Dark)</summary>
+            <p class="summary-text" data-i18n="mode_help">1. Select the base frames (for example Light) and mark them. 2. Select the matching frames (for example Dark) in the same order. 3. Write their values into the variables already bound to the base layers. Layers must keep the same type and name.</p>
+            <div class="field">
+              <label class="field-label" for="modeName" data-i18n="mode_name_label">Mode name</label>
+              <input id="modeName" value="Dark" />
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button class="btn-ghost" id="modeBaseButton" data-i18n="mode_mark_base" style="width:auto;">Mark selection as base</button>
+              <button class="btn-ghost" id="modeApplyButton" data-i18n="mode_apply" style="width:auto;">Write values from selection</button>
+            </div>
+            <p class="summary-text" id="modeStatus" role="status"></p>
+          </details>
           <div id="creationEmpty" class="summary-text hidden">
             <p role="status" data-i18n="creation_empty"></p>
             <button class="btn-ghost" id="emptyReviewButton" data-i18n="empty_review">Return to Review</button>

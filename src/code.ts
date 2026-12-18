@@ -251,6 +251,8 @@ type SavePrefsRequest = {
   };
 };
 
+type ModeRequest = { type: "set-mode-base" } | { type: "apply-mode-values"; modeName: string };
+
 type JournalRequest = { type: "begin-application" | "undo-application" };
 
 type ResizeWindowRequest = {
@@ -322,6 +324,7 @@ const handleMessage = async (
     | LoadPrefsRequest
     | SavePrefsRequest
     | JournalRequest
+    | ModeRequest
     | ResizeWindowRequest
     | OpenUrlRequest
 ) => {
@@ -376,6 +379,17 @@ const handleMessage = async (
       return;
     }
 
+    if (message.type === "set-mode-base") {
+      modeBaseIds = currentSelection().filter(isAllowedSelectionNode).map(node => node.id);
+      figma.ui.postMessage({ type: "mode-base-set", count: modeBaseIds.length });
+      return;
+    }
+    if (message.type === "apply-mode-values") {
+      const result = await applyModeValues(message.modeName.trim() || "Dark");
+      figma.ui.postMessage({ type: "mode-values-result", ...result });
+      postFeedback(result.error ? "warning" : "success", result.error ? t(result.error, currentLocale) : t("backend_mode_done", currentLocale, result));
+      return;
+    }
     if (message.type === "begin-application") { beginJournal(); return; }
     if (message.type === "undo-application") {
       const result = await undoJournal();
@@ -1897,6 +1911,65 @@ async function applyTextStylesInNode(
   }
 
   return applied;
+}
+
+let modeBaseIds: string[] = [];
+
+type ModeValue = RGB | number;
+
+/** Pairs the stored base frames with the current selection (same order, same layer type and name) and writes the second frame's values into one mode of the variables bound on the base layers. */
+async function applyModeValues(modeName: string): Promise<{ updated: number; conflicts: number; skipped: number; variables: number; error?: string }> {
+  const out = { updated: 0, conflicts: 0, skipped: 0, variables: 0 };
+  const darkRoots = currentSelection().filter(isAllowedSelectionNode);
+  if (!modeBaseIds.length) return { ...out, error: "mode_error_no_base" };
+  if (!darkRoots.length) return { ...out, error: "mode_error_no_selection" };
+  const baseRoots = (await Promise.all(modeBaseIds.map(id => figma.getNodeByIdAsync(id)))).filter((n): n is SceneNode => !!n && "children" in n);
+  if (baseRoots.length !== darkRoots.length) return { ...out, error: "mode_error_count_mismatch" };
+
+  const collections = await figma.variables.getLocalVariableCollectionsAsync();
+  const seen = new Map<string, string>(); // `${variableId}` -> serialized value already written
+  const touched = new Set<string>();
+  const scalarFields = ["cornerRadius", "itemSpacing", "counterAxisSpacing", "paddingLeft", "paddingRight", "paddingTop", "paddingBottom", "strokeWeight"];
+
+  const write = async (variableId: string | undefined, value: ModeValue | undefined) => {
+    if (!variableId || value === undefined) { out.skipped++; return; }
+    const variable = await figma.variables.getVariableByIdAsync(variableId);
+    if (!variable) { out.skipped++; return; }
+    const collection = collections.find(c => c.id === variable.variableCollectionId);
+    if (!collection) { out.skipped++; return; }
+    const key = JSON.stringify(value);
+    const previous = seen.get(variable.id);
+    if (previous !== undefined) { if (previous !== key) out.conflicts++; return; }
+    seen.set(variable.id, key);
+    const modeId = ensureMode(collection, modeName);
+    variable.setValueForMode(modeId, typeof value === "number" ? value : { ...value, a: (value as RGB & { a?: number }).a ?? 1 });
+    touched.add(variable.id); out.updated++;
+  };
+
+  for (let r = 0; r < baseRoots.length; r++) {
+    const base = flattenSelection([baseRoots[r]]), dark = flattenSelection([darkRoots[r]]);
+    for (let i = 0; i < Math.min(base.length, dark.length); i++) {
+      const b = base[i].node, d = dark[i].node;
+      if (b.type !== d.type || b.name !== d.name) { out.skipped++; continue; }
+      for (const field of ["fills", "strokes"] as const) {
+        const bp = (b as unknown as Record<string, unknown>)[field], dp = (d as unknown as Record<string, unknown>)[field];
+        if (!Array.isArray(bp) || !Array.isArray(dp)) continue;
+        for (let p = 0; p < bp.length; p++) {
+          const bound = (bp[p] as { boundVariables?: { color?: { id?: string } } }).boundVariables?.color?.id;
+          const paint = dp[p] as SolidPaint | undefined;
+          if (bound && paint?.type === "SOLID") await write(bound, { ...paint.color, a: paint.opacity ?? 1 } as RGB);
+        }
+      }
+      const bv = (b as unknown as { boundVariables?: Record<string, { id?: string } | Array<{ id?: string }>> }).boundVariables ?? {};
+      for (const field of scalarFields) {
+        const entry = Array.isArray(bv[field]) ? (bv[field] as Array<{ id?: string }>)[0] : (bv[field] as { id?: string } | undefined);
+        const value = (d as unknown as Record<string, unknown>)[field];
+        if (entry?.id && typeof value === "number") await write(entry.id, value);
+      }
+    }
+  }
+  out.variables = touched.size;
+  return out;
 }
 
 function ensureMode(collection: VariableCollection, modeName: string): string {

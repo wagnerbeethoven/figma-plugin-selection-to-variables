@@ -374,3 +374,28 @@ test('matchExisting binds layers to an existing variable instead of creating one
   assert.deepEqual(bound, ['brand/primary']);
   assert.equal(b.messages.find(m => m.type === 'creation-summary').linked, 1);
 });
+
+test('second mode takes values from matching frames for variables bound on the base layers', async () => {
+  const b = backend();
+  const collection = { id: 'c1', name: 'Tokens', modes: [{ modeId: 'm-light', name: 'Light' }], addMode(name) { const m = { modeId: 'm-' + name, name }; this.modes.push(m); return m.modeId; }, renameMode() {} };
+  const writes = [];
+  const variable = { id: 'v1', name: 'color/bg', variableCollectionId: 'c1', resolvedType: 'COLOR', valuesByMode: {}, setValueForMode(mode, value) { writes.push([mode, value]); } };
+  const gap = { id: 'v2', name: 'space/gap', variableCollectionId: 'c1', resolvedType: 'FLOAT', valuesByMode: {}, setValueForMode(mode, value) { writes.push([mode, value]); } };
+  b.figma.variables.getLocalVariableCollectionsAsync = async () => [collection];
+  b.figma.variables.getVariableByIdAsync = async id => ({ v1: variable, v2: gap })[id];
+  const light = { id: 'lf', type: 'FRAME', name: 'Card', children: [{ id: 'lr', type: 'RECTANGLE', name: 'Bg', fills: [{ type: 'SOLID', color: { r: 1, g: 1, b: 1 }, boundVariables: { color: { id: 'v1' } } }], boundVariables: { itemSpacing: { id: 'v2' } }, itemSpacing: 8 }] };
+  const dark = { id: 'df', type: 'FRAME', name: 'Card', children: [{ id: 'dr', type: 'RECTANGLE', name: 'Bg', fills: [{ type: 'SOLID', color: { r: 0.1, g: 0.1, b: 0.1 } }], itemSpacing: 12 }] };
+  b.figma.getNodeByIdAsync = async id => (id === 'lf' ? light : null);
+  b.figma.currentPage.selection = [light];
+  await b.send({ type: 'set-mode-base' });
+  assert.equal(b.messages.find(m => m.type === 'mode-base-set').count, 1);
+  b.figma.currentPage.selection = [dark];
+  await b.send({ type: 'apply-mode-values', modeName: 'Dark' });
+  const result = b.messages.find(m => m.type === 'mode-values-result');
+  assert.equal(result.updated, 2);
+  assert.equal(result.variables, 2);
+  assert.ok(collection.modes.some(m => m.name === 'Dark'), 'Dark mode was added to the variable collection');
+  assert.equal(writes[0][0], 'm-Dark');
+  assert.equal(writes[0][1].r, 0.1);
+  assert.equal(writes[1][1], 12);
+});

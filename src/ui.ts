@@ -689,6 +689,11 @@ window.addEventListener("message", (event: MessageEvent) => {
     }
     syncCreateActions(); return;
   }
+  if (message.type === "mode-base-set") { modeStatusEl.textContent = t("mode_base_set", state.locale, message); return; }
+  if (message.type === "mode-values-result") {
+    modeStatusEl.textContent = message.error ? t(message.error, state.locale) : t("mode_result", state.locale, message);
+    return;
+  }
   if (message.type === "journal-state") {
     document.getElementById("undoApplyButton")?.remove();
     if (message.count > 0) {
@@ -1487,6 +1492,11 @@ function setBusy(busy: boolean, action: "scan" | "create" | "create-apply" | nul
   syncCreateActions();
   syncStepUI();
 }
+
+const modeNameEl = document.getElementById("modeName") as HTMLInputElement;
+const modeStatusEl = document.getElementById("modeStatus")!;
+document.getElementById("modeBaseButton")!.addEventListener("click", () => sendPluginMessage({ type: "set-mode-base" }));
+document.getElementById("modeApplyButton")!.addEventListener("click", () => sendPluginMessage({ type: "apply-mode-values", modeName: modeNameEl.value }));
 
 function showToast(level: ToastLevel, message: string) {
   toastEl.textContent = message;
