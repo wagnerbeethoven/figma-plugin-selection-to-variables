@@ -880,13 +880,11 @@
       }
 
       select[hidden] { display: none !important; }
-      .segmented { display: flex; flex-wrap: wrap; border: 1px solid var(--figma-color-border); border-radius: 6px; overflow: hidden; }
-      .segmented label { flex: 1 1 64px; position: relative; display: flex; cursor: pointer; }
-      .segmented input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
-      .segmented span { flex: 1; padding: 6px 8px; text-align: center; font-size: 12px; color: var(--figma-color-text); overflow-wrap: anywhere; }
-      .segmented label + label span { border-inline-start: 1px solid var(--figma-color-border); }
-      .segmented input:checked + span { background: var(--figma-color-bg-brand, #0d99ff); color: var(--figma-color-text-onbrand, #fff); font-weight: 600; }
-      .segmented input:focus-visible + span { outline: 2px solid var(--figma-color-border-brand-strong, #0d99ff); outline-offset: -2px; }
+      .segmented { display: flex; flex-wrap: wrap; gap: 6px 16px; padding-block: 2px; }
+      .segmented label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; font-size: 12px; color: var(--figma-color-text); }
+      .segmented input { width: 14px; height: 14px; padding: 0; margin: 0; flex: none; cursor: pointer; accent-color: var(--plugin-accent, #0d99ff); }
+      .segmented input:focus-visible { outline: 2px solid var(--plugin-accent, #0d99ff); outline-offset: 2px; }
+      .segmented input:checked + span { font-weight: 500; }
 
       /* Help text belongs to the control above it; sections stay further apart. */
       .toggle + .summary-text, .field + .summary-text { margin-top: -10px; }
