@@ -53,7 +53,10 @@ export async function applyModeValues(input: { baseIds: string[]; darkRoots: Sce
         const clash = byScale && allVariables.find(v => v.variableCollectionId === primitives.id && v.name === name);
         if (clash && !closeEnough(clash.valuesByMode[primitiveMode], rgba)) name = colorPrimitiveName(rgba);
       }
-      let target = allVariables.find(v => v.variableCollectionId === primitives.id && v.name === name);
+      // A primitive created under an earlier naming rule (hash on almost every color) is reused instead of duplicated.
+      const earlier = typeof value === "number" ? [] : [colorPrimitiveName({ r: value.r, g: value.g, b: value.b, a: (value as RGB & { a?: number }).a ?? 1 }, true), colorPrimitiveName({ r: value.r, g: value.g, b: value.b, a: (value as RGB & { a?: number }).a ?? 1 }, false, true)];
+      const names = [name, ...earlier];
+      let target = allVariables.find(v => v.variableCollectionId === primitives.id && names.includes(v.name));
       if (!target) {
         target = figma.variables.createVariable(name, primitives, root.resolvedType);
         target.setValueForMode(primitiveMode, typeof value === "number" ? value : { ...value, a: (value as RGB & { a?: number }).a ?? 1 });

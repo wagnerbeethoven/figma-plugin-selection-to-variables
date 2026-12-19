@@ -16,11 +16,23 @@ export function numericPurpose(category: string): string {
   return "size";
 }
 
-/** legacy=true reproduces names generated before tinted neutrals were named gray/white, so existing variables can be reused. */
-export function colorPrimitiveName(c: { r: number; g: number; b: number; a: number }, legacy = false): string {
+/**
+ * A channel is "precise" when it is not what an 8-bit color rounds to at 3 decimals (the precision the scan keeps).
+ * Only precise colors need a hash to stay apart; the old rule compared against the unrounded k/255 and flagged almost every color.
+ */
+function isPrecise(v: number, legacyHash: boolean): boolean {
+  const k = Math.round(v * 255);
+  return legacyHash ? Math.abs(k / 255 - v) > 0.000001 : round(k / 255) !== round(v);
+}
+
+/**
+ * legacy=true reproduces names generated before tinted neutrals were named gray/white; legacyHash=true reproduces names that carried
+ * a hash on almost every color. Both exist only so variables created earlier can still be reused.
+ */
+export function colorPrimitiveName(c: { r: number; g: number; b: number; a: number }, legacy = false, legacyHash = false): string {
   const bucket = rgbaToPaletteName(c.r, c.g, c.b, c.a, legacy);
   const hex = [c.r, c.g, c.b].map(v => Math.round(v * 255).toString(16).padStart(2, "0")).join("");
-  const precise = [c.r, c.g, c.b].some(v => Math.abs(Math.round(v * 255) / 255 - v) > 0.000001);
+  const precise = [c.r, c.g, c.b].some(v => isPrecise(v, legacyHash));
   const alpha = c.a === 1 ? "" : "-a" + Math.round(c.a * 1000);
   return "primitive/color/" + bucket + "-" + hex + alpha + (precise ? "-" + stableSuffix(JSON.stringify(c)) : "");
 }

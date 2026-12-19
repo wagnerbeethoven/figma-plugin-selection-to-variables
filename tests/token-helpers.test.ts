@@ -747,3 +747,27 @@ test("review applies the default checkbox only to items that were not seen befor
   const again = reconcileReview(incoming, checked, item => item.name, item => item.type !== "STRING");
   assert.deepEqual(again.map(i => i.include), [true, true], "a choice made by the user survives a rescan");
 });
+
+test("a color kept at 3 decimals needs no hash; only colors outside 8-bit do", () => {
+  const rounded = { r: 0.949, g: 0.973, b: 0.961, a: 1 }; // #F2F8F5 after the scan's rounding
+  assert.equal(colorPrimitiveName(rounded), "primitive/color/white-f2f8f5");
+  const exact = { r: 242 / 255, g: 248 / 255, b: 245 / 255, a: 1 };
+  assert.equal(colorPrimitiveName(exact), "primitive/color/white-f2f8f5");
+  const float32 = { r: 0.9490000009536743, g: 0.9729999899864197, b: 0.9610000252723694, a: 1 };
+  assert.equal(colorPrimitiveName(float32), "primitive/color/white-f2f8f5", "values read back from Figma match too");
+  const wide = { r: 0.9495, g: 0.973, b: 0.961, a: 1 };
+  assert.match(colorPrimitiveName(wide), /-[0-9a-z]{3,7}$/, "a color outside 8-bit keeps its hash");
+  assert.match(colorPrimitiveName(rounded, false, true), /-[0-9a-z]{3,7}$/, "the earlier rule is still reproducible");
+});
+
+test("variables created with the earlier hashed name are reused instead of duplicated", () => {
+  const value = { r: 0.949, g: 0.973, b: 0.961, a: 1 };
+  const hashed = colorPrimitiveName(value, false, true);
+  assert.notEqual(hashed, colorPrimitiveName(value));
+  const item = { id: "a", name: colorPrimitiveName(value), type: "COLOR" as VariableKind, value, include: true, category: "text", occurrences: 1 };
+  const direct = buildVariablePlan([item], { namingMode: "primitive" }, [{ id: "v1", name: hashed, type: "COLOR", value }], []);
+  assert.equal(direct[0].name, hashed);
+  assert.equal(direct[0].action, "reuse");
+  const aliased = buildVariablePlan([{ ...item, name: "semantic/color/text/default", primitiveName: colorPrimitiveName(value) }], { namingMode: "semantic" }, [], [{ id: "r1", name: hashed, type: "COLOR", value }]);
+  assert.equal(aliased[0].rootName, hashed, "an existing hashed primitive is the root");
+});

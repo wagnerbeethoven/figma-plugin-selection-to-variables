@@ -9,6 +9,7 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- Primitive color names no longer carry a hash on almost every color. The scan keeps colors at 3 decimals, and the old rule compared them with the unrounded 8-bit value, so `#F2F8F5` became `white-f2f8f5-3uatjp`. Now only colors outside 8-bit keep a hash. Variables created under the old rule are still found and reused.
 - Re-running on a file that already has color primitives no longer reports "Primitive conflicts with existing value": values read back from Figma (single precision) are compared with a small tolerance.
 
 ### Added

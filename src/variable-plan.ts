@@ -30,14 +30,13 @@ function validateValue(item: PlannedItem) {
 }
 
 /** Pure preflight shared by preview and execution. Never mutates the Figma file. */
-/** Pre-1.4 name for an untouched generated color name, when it differs from the current one. */
-function legacyColorName(item: { name: string; value: unknown }): string | undefined {
+/** Earlier names for an untouched generated color name (older palette buckets, hash on almost every color), when they differ from the current one. */
+function legacyColorNames(item: { name: string; value: unknown }): string[] {
   const value = item.value as ColorValue;
-  if (!value || typeof value.r !== "number") return undefined;
+  if (!value || typeof value.r !== "number") return [];
   const current = colorPrimitiveName(value);
-  if (sanitizeVariableName(item.name) !== current) return undefined;
-  const legacy = colorPrimitiveName(value, true);
-  return legacy === current ? undefined : legacy;
+  if (sanitizeVariableName(item.name) !== current) return [];
+  return [...new Set([colorPrimitiveName(value, true), colorPrimitiveName(value, false, true), colorPrimitiveName(value, true, true)])].filter(name => name !== current);
 }
 
 function findExistingMatch(item: PlannedItem, value: unknown, library: VariableSnapshot[], tolerance: number): VariableSnapshot | undefined {
@@ -111,8 +110,8 @@ export function buildVariablePlan(items: PlannedItem[], options: PlanOptions, ta
     if (matchedFrom) name = adopted.get(item.id)!;
     // A color variable still carrying its generated hex name takes the scale name; edited names are left alone.
     if (scale && item.type === "COLOR" && item.name === colorPrimitiveName(item.value as ColorValue)) name = sanitizeVariableName(scaleOrValueName(colorValue(item)));
-    const legacyName = item.type === "COLOR" ? legacyColorName(item) : undefined;
-    if (legacyName && !byName.has(name) && byName.has(legacyName)) name = legacyName;
+    const legacyName = item.type === "COLOR" && !byName.has(name) ? legacyColorNames(item).find(candidate => byName.has(candidate)) : undefined;
+    if (legacyName) name = legacyName;
     if (!name || name.split("/").some(part => !part.trim())) throw new PlanError("empty_name");
     if (names.has(name)) throw new PlanError("duplicate_name", { name });
     names.add(name);
@@ -136,8 +135,8 @@ export function buildVariablePlan(items: PlannedItem[], options: PlanOptions, ta
     const aliases = options.namingMode === "semantic" || (item.type === "COLOR" && (options.colorAliasEnabled || (options.colorTolerance ?? 0) > 0)) || snap || scaleSnap;
     rootName = aliases ? sanitizeVariableName(rootName ?? primitiveName(item.type, item.category ?? "size", value)) : undefined;
     if (rootName && item.type === "COLOR" && !scale) {
-      const legacyRoot = legacyColorName({ ...item, name: rootName, value });
-      if (legacyRoot && !rootsByName.has(rootName) && rootsByName.has(legacyRoot)) rootName = legacyRoot;
+      const legacyRoot = rootsByName.has(rootName) ? undefined : legacyColorNames({ ...item, name: rootName, value }).find(candidate => rootsByName.has(candidate));
+      if (legacyRoot) rootName = legacyRoot;
     }
     if (rootName === name) rootName = undefined;
     if (rootName) {
