@@ -60,6 +60,23 @@ test('page scope scans every top-level layer and stays until a selection scan', 
   assert.ok(!sel.items.some(i => i.type === 'COLOR' && i.value.g === 1));
 });
 
+test('a very large page asks for confirmation and keeps the previous scope until confirmed', async () => {
+  const b = backend();
+  const many = Array.from({ length: 3100 }, (_, i) => ({ id: 'n' + i, type: 'RECTANGLE', name: 'R' + i, fills: [{ type: 'SOLID', color: { r: 0, g: 0, b: 1 } }] }));
+  b.figma.currentPage.children = [{ id: 'big', type: 'FRAME', name: 'Big', children: many }];
+  await b.send({ type: 'scan-selection' });
+  const before = b.messages.filter(m => m.type === 'scan-result').length;
+  await b.send({ type: 'scan-selection', scope: 'page' });
+  const warning = b.messages.find(m => m.type === 'scan-large');
+  assert.ok(warning && warning.layers > 3000);
+  assert.equal(b.messages.filter(m => m.type === 'scan-result').length, before, 'nothing scanned yet');
+  await b.send({ type: 'scan-selection' });
+  assert.equal(b.messages.filter(m => m.type === 'scan-result').pop().selectionCount, 1, 'scope reverted to the scanned one');
+  await b.send({ type: 'scan-selection', scope: 'page', confirmed: true });
+  assert.equal(b.messages.filter(m => m.type === 'scan-result').pop().selectionCount, 1);
+  assert.equal(b.messages.filter(m => m.type === 'scan-result').length, before + 2);
+});
+
 test('a stalled read-only preview does not block a selection scan',async()=>{
   const b=backend();
   b.figma.variables.getLocalVariableCollectionsAsync=()=>new Promise(()=>{});

@@ -914,6 +914,12 @@
       .review-bulk { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
       .review-bulk .summary-text { margin-inline-end: auto; }
 
+      @media (forced-colors: active) {
+        .status-pill, .segmented input, .target-card, details.disclosure, .undo-notice { border: 1px solid CanvasText; }
+        .segmented input { forced-color-adjust: auto; }
+        .step-dot { border: 1px solid CanvasText; }
+      }
+
       /* Help text belongs to the control above it; sections stay further apart. */
       .toggle + .summary-text, .field + .summary-text { margin-top: -10px; }
       /* Help text: smaller and lighter in weight than the labels it explains. Keeps the secondary color: the tertiary token is below WCAG AA contrast for 11px text. */

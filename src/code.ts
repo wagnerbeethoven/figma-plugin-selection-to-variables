@@ -235,7 +235,23 @@ type ScanRequest = {
   locale?: Locale;
   /** "page" scans every top-level layer of the current page. Later operations keep using that scope until the next scan. */
   scope?: "selection" | "page";
+  /** Set after the user accepted the warning shown for very large pages. */
+  confirmed?: boolean;
 };
+
+/** Above this many layers a page scan asks for confirmation, because scanning runs on the plugin's main thread. */
+const PAGE_SCAN_WARN_NODES = 3000;
+
+function countLayers(nodes: readonly SceneNode[]): number {
+  let total = 0;
+  const stack: SceneNode[] = [...nodes];
+  while (stack.length) {
+    const node = stack.pop()!;
+    total++;
+    if ("children" in node) for (const child of node.children) stack.push(child);
+  }
+  return total;
+}
 
 type LoadPrefsRequest = {
   type: "load-prefs";
@@ -315,6 +331,7 @@ figma.ui.onmessage = (message) => {
 
 let operationSelection: readonly SceneNode[] | null = null;
 let scanScope: "selection" | "page" = "selection";
+let scannedScope: "selection" | "page" = "selection";
 function currentSelection() { return operationSelection ?? figma.currentPage.selection; }
 
 const handleMessage = async (
@@ -336,8 +353,18 @@ const handleMessage = async (
     if (message.type === "scan-selection") {
       if (message.namingMode) namingMode = message.namingMode;
       if (message.locale) currentLocale = message.locale;
+      if (scanScope === "page" && !message.confirmed) {
+        const layers = countLayers(currentSelection());
+        if (layers > PAGE_SCAN_WARN_NODES) {
+          // Nothing was scanned: keep the scope of the results the UI still shows.
+          scanScope = scannedScope;
+          figma.ui.postMessage({ type: "scan-large", layers, requestId: activeRequestId });
+          return;
+        }
+      }
       postFeedback("info", t("backend_scanning", currentLocale));
       postScanResult();
+      scannedScope = scanScope;
       return;
     }
 

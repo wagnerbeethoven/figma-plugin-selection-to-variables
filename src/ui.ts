@@ -312,6 +312,10 @@ function stepTo(n: 1 | 2 | 3 | 4) {
   syncStepUI();
   const panel = document.getElementById(`stepPanel${n}`);
   panel?.setAttribute("tabindex", "-1");
+  // Give the focused panel a name so screen readers announce which step opened.
+  panel?.setAttribute("role", "region");
+  const stepLabel = document.getElementById(`step${n}Indicator`)?.getAttribute?.("aria-label");
+  if (stepLabel) panel?.setAttribute("aria-label", stepLabel);
   panel?.focus();
   if (n === 3) requestImpactPreview();
 }
@@ -532,11 +536,13 @@ scanButtonEl.addEventListener("click", () => {
   sendPluginMessage({ type: "scan-selection", scope: "selection", locale: state.locale, namingMode: namingModeEl.value });
 });
 
-scanPageButtonEl.addEventListener("click", () => {
+function requestPageScan(confirmed: boolean) {
   setBusy(true, "scan", t("backend_scanning", state.locale));
   summaryEl.textContent = "";
-  sendPluginMessage({ type: "scan-selection", scope: "page", locale: state.locale, namingMode: namingModeEl.value });
-});
+  sendPluginMessage({ type: "scan-selection", scope: "page", confirmed, locale: state.locale, namingMode: namingModeEl.value });
+}
+
+scanPageButtonEl.addEventListener("click", () => requestPageScan(false));
 
 generateButtonEl.addEventListener("click", () => {
   let guideItems;
@@ -891,6 +897,16 @@ window.addEventListener("message", (event: MessageEvent) => {
     }
     pendingRequests.delete(message.requestId);
     if (!pendingRequests.size) { setBusy(false); scheduleImpactPreview(); }
+    return;
+  }
+
+  if (message.type === "scan-large") {
+    finishScan(typeof message.requestId === "number" ? message.requestId : activeScanRequestId);
+    summaryEl.replaceChildren();
+    const text = document.createElement("span"); text.textContent = t("scan_large_warning", state.locale, { layers: message.layers });
+    const proceed = document.createElement("button"); proceed.className = "btn-ghost"; proceed.style.width = "auto"; proceed.textContent = t("scan_large_proceed", state.locale);
+    proceed.addEventListener("click", () => requestPageScan(true));
+    summaryEl.append(text, document.createTextNode(" "), proceed);
     return;
   }
 

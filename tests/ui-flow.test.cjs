@@ -321,3 +321,15 @@ test('select all and none act on the active tab and update the included count',(
   get('tabColors').fire('click');
   assert.match(get('reviewCount').textContent,/0 de 2/);
 });
+
+test('large page warning offers a confirmed rescan and unlocks the controls',()=>{
+  const ui=fixture(),get=id=>ui.document.getElementById(id);
+  get('scanPageButton').fire('click');
+  const request=ui.sent.at(-1);
+  assert.equal(request.scope,'page');assert.equal(request.confirmed,false);
+  ui.receive({type:'scan-large',layers:5000,requestId:request.requestId});
+  assert.equal(get('scanPageButton').disabled,false);
+  assert.match(get('summary').children[0].textContent,/5000/);
+  const proceed=get('summary').querySelector('button');proceed.fire('click');
+  assert.equal(ui.sent.at(-1).confirmed,true);
+});
