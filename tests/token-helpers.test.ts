@@ -5,6 +5,7 @@ import { reconcileReview, matchesSearch } from "../src/review";
 import { buildVariablePlan, resolveAliasValue } from "../src/variable-plan";
 import { CLEANUP_PRESETS, detectPreset } from "../src/presets";
 import { auditToCsv, auditToMarkdown, buildAuditLines, buildAuditReport, consistencyScore } from "../src/audit";
+import { applyNewVariableMeta, scopesFor, webCodeSyntax } from "../src/variable-meta";
 import { primitiveName, suggestedName, semanticContext, disambiguateTokenNames } from "../src/naming";
 
 import {
@@ -517,4 +518,38 @@ test("plan reuses variables created under the old blue/ name for tinted neutrals
   assert.equal(plan[0].action, "reuse");
   const edited = buildVariablePlan([{ ...item, name: "color/surface" }], {}, target, []);
   assert.equal(edited[0].name, "color/surface", "user-edited names are never remapped");
+});
+
+test("scopes follow how a token is used", () => {
+  assert.deepEqual(scopesFor("COLOR", "text/error"), ["TEXT_FILL"]);
+  assert.deepEqual(scopesFor("COLOR", "border/stroke"), ["STROKE_COLOR"]);
+  assert.deepEqual(scopesFor("COLOR", "surface/card"), ["FRAME_FILL", "SHAPE_FILL"]);
+  assert.deepEqual(scopesFor("COLOR", "icon"), ["SHAPE_FILL", "STROKE_COLOR"]);
+  assert.deepEqual(scopesFor("FLOAT", "layout/gap"), ["GAP"]);
+  assert.deepEqual(scopesFor("FLOAT", "layout/padding-left"), ["GAP"]);
+  assert.deepEqual(scopesFor("FLOAT", "shape/radius"), ["CORNER_RADIUS"]);
+  assert.deepEqual(scopesFor("FLOAT", "typography/font-size"), ["FONT_SIZE"]);
+  assert.deepEqual(scopesFor("FLOAT", "typography/line-height"), ["LINE_HEIGHT"]);
+  assert.deepEqual(scopesFor("FLOAT", "dimension/width"), ["WIDTH_HEIGHT"]);
+  assert.deepEqual(scopesFor("STRING", "body"), ["TEXT_CONTENT"]);
+});
+
+test("code syntax is a CSS custom property reference", () => {
+  assert.equal(webCodeSyntax("semantic/color/action/button/default"), "var(--semantic-color-action-button-default)");
+  assert.equal(webCodeSyntax("primitive/color/gray-1a1a1a"), "var(--primitive-color-gray-1a1a1a)");
+});
+
+test("new primitives are hidden from publishing and new aliases get scopes; failures never throw", () => {
+  const calls: string[] = [];
+  const primitive: any = { name: "primitive/spacing/16", setVariableCodeSyntax: (p: string, v: string) => calls.push(p + v) };
+  applyNewVariableMeta(primitive, { type: "FLOAT", category: "layout/gap", primitive: true });
+  assert.equal(primitive.hiddenFromPublishing, true);
+  assert.equal(primitive.scopes, undefined);
+  assert.deepEqual(calls, ["WEBvar(--primitive-spacing-16)"]);
+  const alias: any = { name: "semantic/spacing/button/gap" };
+  applyNewVariableMeta(alias, { type: "FLOAT", category: "layout/gap" });
+  assert.deepEqual(alias.scopes, ["GAP"]);
+  assert.equal(alias.hiddenFromPublishing, undefined);
+  const broken: any = { name: "x", set scopes(_v: unknown) { throw new Error("no"); }, setVariableCodeSyntax() { throw new Error("no"); } };
+  assert.doesNotThrow(() => applyNewVariableMeta(broken, { type: "COLOR", category: "text" }));
 });

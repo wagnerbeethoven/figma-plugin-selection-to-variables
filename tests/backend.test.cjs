@@ -208,6 +208,25 @@ test('numeric scan separates purposes and binds properties through source metada
   assert.equal(b.messages.filter(m=>m.type==='action-feedback' && m.level==='error').length,0);
 });
 
+test('created variables get scopes and code syntax; primitives are hidden from publishing', async () => {
+  const b = backend();
+  b.frame.children[0].name='Primary Button';
+  b.frame.children[1].name='Card';
+  const variables=variableStore(b);
+  for (const v of variables) v.setVariableCodeSyntax=function(platform,value){ (this.codeSyntax??={})[platform]=value; };
+  const origCreate=b.figma.variables.createVariable;
+  b.figma.variables.createVariable=(...args)=>{ const v=origCreate(...args); v.setVariableCodeSyntax=function(platform,value){ (this.codeSyntax??={})[platform]=value; }; return v; };
+  await b.send({type:'scan-selection',namingMode:'semantic'});
+  const items=b.messages.find(m=>m.type==='scan-result').items;
+  await b.send({type:'create-variables',namingMode:'semantic',collectionName:'Target',modeName:'Base',bindToSelection:false,items:items.map(i=>({...i,include:true}))});
+  const primitives=variables.filter(v=>v.variableCollectionId==='Primitives');
+  const aliases=variables.filter(v=>v.variableCollectionId==='target');
+  assert.ok(primitives.length>0 && aliases.length>0);
+  assert.ok(primitives.every(v=>v.hiddenFromPublishing===true));
+  assert.ok(aliases.every(v=>Array.isArray(v.scopes) && v.scopes.length>0 && !v.scopes.includes('ALL_SCOPES')));
+  assert.ok(aliases.every(v=>/^var\(--[a-z0-9-]+\)$/.test(v.codeSyntax?.WEB??'')));
+});
+
 test('semantic colors preserve different roles and share an exact primitive', async () => {
   const b = backend();
   b.frame.children[0].name='Primary Button';

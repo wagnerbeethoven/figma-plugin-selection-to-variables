@@ -23,6 +23,7 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - "Merge near-identical colors" option (Off, Low, Medium, High). Colors within a perceptual distance (OKLab) alias to the most used one; alpha must match. Applies to variables only; color styles keep their original values.
 - Creation preview shows how many properties and layers "Create and apply" will bind.
 - Consistency report shows a 0-100 score and can be copied as Markdown or downloaded as CSV.
+- New variables get scopes that match their use (text fill, frame fill, stroke, gap, corner radius, font size, and so on), a web code syntax such as `var(--semantic-color-text-primary)`, and new primitives are hidden from publishing. Variables that already exist are never changed.
 - "Scan whole page" button next to "Scan selection". The scope stays until the next scan; following the selection (auto-refresh) switches back to the selection.
 - Presets in Advanced (Conservative, Cleanup, Aggressive) set tolerance, scale snap, bind-to-existing and grid together; the selector shows "Custom" when options are changed by hand.
 - Step 1 layout: scan buttons and status now come first; spacing grid and color aliases moved into the Advanced block; Step 3 export has its own titled section.

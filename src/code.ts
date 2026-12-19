@@ -1,3 +1,4 @@
+import { applyNewVariableMeta } from "./variable-meta";
 import { beginJournal, journalNode, journalSize, undoJournal } from "./undo-journal";
 import { applyModeValues, ensureMode } from "./second-mode";
 import { flattenSelection, collectColorItems, collectTextItems, collectSizeItems, setNamingMode, type RawItem, type ItemGroup } from "./scan-items";
@@ -572,11 +573,11 @@ async function createVariables(payload: CreatePayload) {
     let value = entry.value as VariableValue;
     if (entry.rootName && primitives) {
       let root = rootsByName.get(entry.rootName);
-      if (!root) { root = figma.variables.createVariable(entry.rootName, primitives.collection, entry.item.type); root.setValueForMode(primitives.modeId, value); rootsByName.set(entry.rootName, root); primitiveStats.primitivesCreated++; }
+      if (!root) { root = figma.variables.createVariable(entry.rootName, primitives.collection, entry.item.type); root.setValueForMode(primitives.modeId, value); applyNewVariableMeta(root, { type: entry.item.type, category: entry.item.category, primitive: true }); rootsByName.set(entry.rootName, root); primitiveStats.primitivesCreated++; }
       value = { type: "VARIABLE_ALIAS", id: root.id };
     }
     let variable = byName.get(entry.name);
-    if (!variable) { variable = figma.variables.createVariable(entry.name, collection, entry.item.type); byName.set(entry.name, variable); created++; }
+    if (!variable) { variable = figma.variables.createVariable(entry.name, collection, entry.item.type); applyNewVariableMeta(variable, { type: entry.item.type, category: entry.item.category }); byName.set(entry.name, variable); created++; }
     else if (entry.action === "update") updated++;
     else reused++;
     if (entry.action !== "reuse") variable.setValueForMode(modeId, value);
