@@ -1,6 +1,6 @@
 import { asLoose, boundVariableId } from "./node-access";
 import type { NodeEntry } from "./scan-items";
-import { colorPrimitiveName } from "./naming";
+import { colorPrimitiveName, colorScaleName } from "./naming";
 import { normalizeNumber, round } from "./shared";
 import { applyNewVariableMeta } from "./variable-meta";
 /** Second mode (for example Dark): copies values from matching frames into the variables bound on the base frames. */
@@ -42,10 +42,17 @@ export async function applyModeValues(input: { baseIds: string[]; darkRoots: Sce
       const primitives = collections.find(c => c.id === root!.variableCollectionId)!;
       const primitiveMode = primitives.modes.find(mode => mode.name === "Value")?.modeId ?? primitives.modes[0].modeId;
       if (closeEnough(root.valuesByMode[primitiveMode], value)) return root;
-      const name = typeof value === "number"
-        ? root.name.slice(0, root.name.lastIndexOf("/") + 1) + normalizeNumber(round(value))
-        : colorPrimitiveName({ r: value.r, g: value.g, b: value.b, a: (value as RGB & { a?: number }).a ?? 1 });
       allVariables ??= await figma.variables.getLocalVariablesAsync();
+      let name: string;
+      if (typeof value === "number") name = root.name.slice(0, root.name.lastIndexOf("/") + 1) + normalizeNumber(round(value));
+      else {
+        const rgba = { r: value.r, g: value.g, b: value.b, a: (value as RGB & { a?: number }).a ?? 1 };
+        // Follow the naming style already used in this file: a root without a hex suffix means "by scale".
+        const byScale = /^primitive\/color\/[a-z]+\/\d+(-a\d+)?$|^primitive\/color\/(black|white)(-a\d+)?$/.test(root.name);
+        name = byScale ? colorScaleName(rgba) : colorPrimitiveName(rgba);
+        const clash = byScale && allVariables.find(v => v.variableCollectionId === primitives.id && v.name === name);
+        if (clash && !closeEnough(clash.valuesByMode[primitiveMode], rgba)) name = colorPrimitiveName(rgba);
+      }
       let target = allVariables.find(v => v.variableCollectionId === primitives.id && v.name === name);
       if (!target) {
         target = figma.variables.createVariable(name, primitives, root.resolvedType);

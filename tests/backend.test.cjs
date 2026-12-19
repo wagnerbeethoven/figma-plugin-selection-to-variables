@@ -482,6 +482,36 @@ test('second mode aliases a primitive when the base value is an alias, creating 
   assert.deepEqual(JSON.parse(JSON.stringify(gap.valuesByMode['m-Dark'])), { type: 'VARIABLE_ALIAS', id: 'p-16' }, 'an unchanged value reuses the existing primitive');
 });
 
+test('second mode follows scale naming when the base primitive has no hex suffix', async () => {
+  const b = backend();
+  const tokens = { id: 'c1', name: 'Tokens', modes: [{ modeId: 'm-light', name: 'Light' }], addMode(name) { const m = { modeId: 'm-' + name, name }; this.modes.push(m); return m.modeId; }, renameMode() {} };
+  const prims = { id: 'cp', name: 'Primitives', modes: [{ modeId: 'm-value', name: 'Value' }], addMode() {}, renameMode() {} };
+  const mk = (id, name, collection, type, valuesByMode) => ({ id, name, variableCollectionId: collection, resolvedType: type, valuesByMode, setValueForMode(mode, value) { this.valuesByMode[mode] = value; } });
+  const white = mk('p-white', 'primitive/color/white', 'cp', 'COLOR', { 'm-value': { r: 1, g: 1, b: 1, a: 1 } });
+  const sixteen = mk('p-16', 'primitive/spacing/16', 'cp', 'FLOAT', { 'm-value': 16 });
+  const bg = mk('v1', 'semantic/color/background/default', 'c1', 'COLOR', { 'm-light': { type: 'VARIABLE_ALIAS', id: 'p-white' } });
+  const gap = mk('v2', 'semantic/spacing/card/gap', 'c1', 'FLOAT', { 'm-light': { type: 'VARIABLE_ALIAS', id: 'p-16' } });
+  const all = [white, sixteen, bg, gap];
+  b.figma.variables.getLocalVariableCollectionsAsync = async () => [tokens, prims];
+  b.figma.variables.getLocalVariablesAsync = async () => all;
+  b.figma.variables.getVariableByIdAsync = async id => all.find(v => v.id === id) ?? null;
+  const created = [];
+  b.figma.variables.createVariable = (name, collection, type) => { const v = mk('new' + created.length, name, collection.id, type, {}); created.push(v); all.push(v); return v; };
+  const light = { id: 'lf', type: 'FRAME', name: 'Card', children: [{ id: 'lr', type: 'RECTANGLE', name: 'Bg', fills: [{ type: 'SOLID', color: { r: 1, g: 1, b: 1 }, boundVariables: { color: { id: 'v1' } } }], boundVariables: { itemSpacing: { id: 'v2' } }, itemSpacing: 16 }] };
+  const dark = { id: 'df', type: 'FRAME', name: 'Card', children: [{ id: 'dr', type: 'RECTANGLE', name: 'Bg', fills: [{ type: 'SOLID', color: { r: 0.1, g: 0.1, b: 0.1 } }], itemSpacing: 16 }] };
+  b.figma.getNodeByIdAsync = async id => (id === 'lf' ? light : null);
+  b.figma.currentPage.selection = [light];
+  await b.send({ type: 'set-mode-base' });
+  b.figma.currentPage.selection = [dark];
+  await b.send({ type: 'apply-mode-values', modeName: 'Dark' });
+  assert.equal(created.length, 1, 'only the changed color needs a new primitive');
+  assert.match(created[0].name, /^primitive\/color\/gray\/\d00$/);
+  assert.equal(created[0].variableCollectionId, 'cp');
+  assert.equal(created[0].hiddenFromPublishing, true);
+  assert.deepEqual(JSON.parse(JSON.stringify(bg.valuesByMode['m-Dark'])), { type: 'VARIABLE_ALIAS', id: created[0].id });
+  assert.deepEqual(JSON.parse(JSON.stringify(gap.valuesByMode['m-Dark'])), { type: 'VARIABLE_ALIAS', id: 'p-16' }, 'an unchanged value reuses the existing primitive');
+});
+
 test('second mode pairs by layer path even when the dark frame has extra layers', async () => {
   const b = backend();
   const collection = { id: 'c1', name: 'Tokens', modes: [{ modeId: 'm-light', name: 'Light' }], addMode(name) { const m = { modeId: 'm-' + name, name }; this.modes.push(m); return m.modeId; }, renameMode() {} };

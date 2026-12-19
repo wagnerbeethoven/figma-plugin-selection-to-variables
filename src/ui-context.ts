@@ -72,6 +72,7 @@ export type UiPrefs = {
   colorTolerance?: string;
   scaleSnap?: boolean;
   matchExisting?: boolean;
+  primitiveStyle?: string;
 };
 
 export type UiCollectionOption = {
@@ -129,6 +130,7 @@ export const namingModeEl = document.getElementById("namingMode") as HTMLSelectE
 export const namingHelpEl = document.getElementById("namingHelp") as HTMLParagraphElement;
 export const colorAliasEnabledEl = document.getElementById("colorAliasEnabled") as HTMLInputElement;
 export const matchExistingEl = document.getElementById("matchExistingEnabled") as HTMLInputElement;
+export const primitiveStyleEl = document.getElementById("primitiveStyle") as HTMLSelectElement;
 export const scaleSnapEl = document.getElementById("scaleSnapEnabled") as HTMLInputElement;
 export const colorToleranceEl = document.getElementById("colorTolerance") as HTMLSelectElement;
 export const exportButtonEl = document.getElementById("exportButton") as HTMLButtonElement;

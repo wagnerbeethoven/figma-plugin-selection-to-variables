@@ -1196,6 +1196,19 @@
           <p class="summary-text" data-i18n="help_scale_snap">Values like 15px become 14px. Applying changes the layers' sizes.</p>
 
           <div class="field">
+            <span class="field-label" id="primitiveStyleLabel" data-i18n="field_primitive_style">Primitive color names</span>
+            <div class="segmented" role="radiogroup" aria-labelledby="primitiveStyleLabel" data-segment-for="primitiveStyle">
+              <label><input type="radio" name="seg-primitiveStyle" value="value" /><span data-i18n="option_style_value">By value</span></label>
+              <label><input type="radio" name="seg-primitiveStyle" value="scale" /><span data-i18n="option_style_scale">By scale</span></label>
+            </div>
+            <select id="primitiveStyle" hidden aria-describedby="primitiveStyleHelp">
+              <option value="value" data-i18n="option_style_value">By value</option>
+              <option value="scale" data-i18n="option_style_scale">By scale</option>
+            </select>
+            <p class="summary-text" id="primitiveStyleHelp" data-i18n="help_primitive_style">By value: blue/300-3b82f6, always unique. By scale: blue/300; if two colors fall on the same step, the hex stays in the name.</p>
+          </div>
+
+          <div class="field">
 <span class="field-label" id="colorToleranceLabel" data-i18n="field_color_tolerance">Merge near-identical colors</span>
             <div class="segmented" role="radiogroup" aria-labelledby="colorToleranceLabel" data-segment-for="colorTolerance">
                 <label><input type="radio" name="seg-colorTolerance" value="0" /><span data-i18n="option_tolerance_off">Off</span></label>

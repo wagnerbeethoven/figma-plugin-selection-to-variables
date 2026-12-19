@@ -1,7 +1,7 @@
 import { numericPurpose, primitiveName, type NamingMode } from "./naming";
 import { buildGridStepName, COMMON_FONT_SIZES, COMMON_RADII, generateGridScale, snapToScale, type GridConfig, type SnapMode } from "./shared";
 import { parseCustomSteps } from "./ui-format";
-import { colorAliasEnabledEl, colorToleranceEl, gridBaseUnitSelectEl, gridCustomStepsEl, gridEnabledEl, gridSnapModeSelectEl, matchExistingEl, namingModeEl, scaleSnapEl, state, type UiItem } from "./ui-context";
+import { primitiveStyleEl, colorAliasEnabledEl, colorToleranceEl, gridBaseUnitSelectEl, gridCustomStepsEl, gridEnabledEl, gridSnapModeSelectEl, matchExistingEl, namingModeEl, scaleSnapEl, state, type UiItem } from "./ui-context";
 
 /** Readers for the cleanup options currently chosen in the UI, and the values they imply. */
 export function getGridConfig(): GridConfig {
@@ -34,6 +34,7 @@ function getPlanOptions() {
     colorTolerance: getColorTolerance(),
     scaleSnap: scaleSnapEl.checked,
     matchExisting: matchExistingEl.checked,
+    primitiveStyle: (primitiveStyleEl.value === "scale" ? "scale" : "value") as "scale" | "value",
   };
 }
 

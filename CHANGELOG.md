@@ -24,6 +24,8 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Creation preview shows how many properties and layers "Create and apply" will bind.
 - Consistency report shows a 0-100 score and can be copied as Markdown or downloaded as CSV.
 - New variables get scopes that match their use (text fill, frame fill, stroke, gap, corner radius, font size, and so on), a web code syntax such as `var(--semantic-color-text-primary)`, and new primitives are hidden from publishing. Variables that already exist are never changed.
+- "Primitive color names" option (By value, By scale). By scale names primitives `primitive/color/blue/300`; the hex stays in the name only when two different colors fall on the same step or the name already holds another value.
+- The second mode now aliases a primitive when the base value is an alias, reusing the primitive when the value is unchanged and creating a hidden one otherwise.
 - "Scan whole page" button next to "Scan selection". The scope stays until the next scan; following the selection (auto-refresh) switches back to the selection.
 - Presets in Advanced (Conservative, Cleanup, Aggressive) set tolerance, scale snap, bind-to-existing and grid together; the selector shows "Custom" when options are changed by hand.
 - Step 1 layout: scan buttons and status now come first; spacing grid and color aliases moved into the Advanced block; Step 3 export has its own titled section.

@@ -6,7 +6,7 @@ import { buildVariablePlan, resolveAliasValue } from "../src/variable-plan";
 import { CLEANUP_PRESETS, detectPreset } from "../src/presets";
 import { auditToCsv, auditToMarkdown, buildAuditLines, buildAuditReport, consistencyScore } from "../src/audit";
 import { applyNewVariableMeta, scopesFor, webCodeSyntax } from "../src/variable-meta";
-import { primitiveName, suggestedName, semanticContext, disambiguateTokenNames } from "../src/naming";
+import { colorPrimitiveName, colorScaleName, primitiveName, suggestedName, semanticContext, disambiguateTokenNames } from "../src/naming";
 
 import {
   type VariableKind,
@@ -552,4 +552,30 @@ test("new primitives are hidden from publishing and new aliases get scopes; fail
   assert.equal(alias.hiddenFromPublishing, undefined);
   const broken: any = { name: "x", set scopes(_v: unknown) { throw new Error("no"); }, setVariableCodeSyntax() { throw new Error("no"); } };
   assert.doesNotThrow(() => applyNewVariableMeta(broken, { type: "COLOR", category: "text" }));
+});
+
+test("scale style names primitives by step and keeps the hex only where two colors collide", () => {
+  const blue = { r: 0.231, g: 0.51, b: 0.965, a: 1 };
+  const item = (id: string, value: typeof blue) => ({ id, name: colorPrimitiveName(value), type: "COLOR" as VariableKind, value, include: true, category: "background", primitiveName: colorPrimitiveName(value), occurrences: 1 });
+  const alone = buildVariablePlan([item("a", blue)], { namingMode: "primitive", primitiveStyle: "scale" }, [], []);
+  assert.match(alone[0].name, /^primitive\/color\/blue\/\d00$/);
+  assert.equal(alone[0].rootName, undefined);
+  const near = { ...blue, r: 0.24 };
+  const both = buildVariablePlan([item("a", blue), item("b", near)], { namingMode: "primitive", primitiveStyle: "scale" }, [], []);
+  assert.equal(new Set(both.map(e => e.name)).size, 2);
+  assert.ok(both.every(e => /-[0-9a-f]{6}/.test(e.name)), "colliding colors keep distinct hex names");
+  const semantic = buildVariablePlan([{ ...item("a", blue), name: "semantic/color/action/button/default" }], { namingMode: "semantic", primitiveStyle: "scale" }, [], []);
+  assert.match(semantic[0].rootName!, /^primitive\/color\/blue\/\d00$/);
+  const value = buildVariablePlan([{ ...item("a", blue), name: "semantic/color/action/button/default" }], { namingMode: "semantic" }, [], []);
+  assert.match(value[0].rootName!, /-[0-9a-f]{6}/, "default style is unchanged");
+});
+
+test("scale style does not reuse a primitive name that holds another value", () => {
+  const blue = { r: 0.231, g: 0.51, b: 0.965, a: 1 };
+  const other = { ...blue, r: 0.24 };
+  const clean = colorScaleName(blue);
+  const entry = { id: "a", name: "semantic/color/x", type: "COLOR" as VariableKind, value: other, include: true, category: "background", occurrences: 1 };
+  const plan = buildVariablePlan([entry], { namingMode: "semantic", primitiveStyle: "scale" }, [], [{ id: "r1", name: clean, type: "COLOR", value: blue }]);
+  assert.notEqual(plan[0].rootName, clean);
+  assert.match(plan[0].rootName!, /-[0-9a-f]{6}/);
 });

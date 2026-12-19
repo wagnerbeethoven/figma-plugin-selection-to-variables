@@ -129,6 +129,7 @@ type CreatePayload = {
   colorTolerance?: number;
   scaleSnap?: boolean;
   matchExisting?: boolean;
+  primitiveStyle?: "value" | "scale";
 };
 
 type CreateTextStylesPayload = {

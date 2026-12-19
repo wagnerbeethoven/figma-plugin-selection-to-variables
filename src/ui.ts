@@ -28,7 +28,7 @@ import { clusterColors, type ColorValue, type SnapMode } from "./shared";
 declare const PLUGIN_VERSION: string;
 declare const PLUGIN_BUILD_DATE: string;
 
-import { preview, requests, review, actionTargetEls, advancedOptionsEl, autoScanSelectionEl, backButtonEl, collectionSelectEl, colorAliasEnabledEl, colorToleranceEl, colorsItemsEl, colorsStylesEl, createApplyButtonEl, createButtonEl, creationEmptyEl, designGuidePanelEl, effectsStylesEl, exportButtonEl, exportFormatEl, generateButtonEl, gridBaseUnitFieldEl, gridBaseUnitSelectEl, gridConfigRowEl, gridCustomStepsEl, gridEnabledEl, gridSnapModeSelectEl, guideResultEl, guideSections, guideStatusEl, localeSelectEl, matchExistingEl, modeSelectEl, namingHelpEl, namingModeEl, newCollectionNameEl, newModeNameEl, nextButtonEl, previewEl, repeatedOnlyEl, resultEl, reviewCountEl, scaleSnapEl, scanButtonEl, scanPageButtonEl, searchEl, selectAllVisibleEl, selectNoneVisibleEl, sizesItemsEl, state, statusDotEl, statusTextEl, step1IndicatorEl, step2IndicatorEl, step3IndicatorEl, step4IndicatorEl, stepPanel1El, stepPanel2El, stepPanel3El, stepPanel4El, summaryEl, tabButtonEls, tabColorsEl, tabEffectsEl, tabPanelEls, tabSizesEl, tabTypographyEl, toastEl, typographyDiagnosticsEl, typographyItemsEl, typographyStylesEl, windowToggleButtonEl, type ActionTarget, type ActiveTab, type ToastLevel, type UiColorStyle, type UiEffectStyle, type UiItem, type UiPrefs, type UiTextStyle } from "./ui-context";
+import { primitiveStyleEl, preview, requests, review, actionTargetEls, advancedOptionsEl, autoScanSelectionEl, backButtonEl, collectionSelectEl, colorAliasEnabledEl, colorToleranceEl, colorsItemsEl, colorsStylesEl, createApplyButtonEl, createButtonEl, creationEmptyEl, designGuidePanelEl, effectsStylesEl, exportButtonEl, exportFormatEl, generateButtonEl, gridBaseUnitFieldEl, gridBaseUnitSelectEl, gridConfigRowEl, gridCustomStepsEl, gridEnabledEl, gridSnapModeSelectEl, guideResultEl, guideSections, guideStatusEl, localeSelectEl, matchExistingEl, modeSelectEl, namingHelpEl, namingModeEl, newCollectionNameEl, newModeNameEl, nextButtonEl, previewEl, repeatedOnlyEl, resultEl, reviewCountEl, scaleSnapEl, scanButtonEl, scanPageButtonEl, searchEl, selectAllVisibleEl, selectNoneVisibleEl, sizesItemsEl, state, statusDotEl, statusTextEl, step1IndicatorEl, step2IndicatorEl, step3IndicatorEl, step4IndicatorEl, stepPanel1El, stepPanel2El, stepPanel3El, stepPanel4El, summaryEl, tabButtonEls, tabColorsEl, tabEffectsEl, tabPanelEls, tabSizesEl, tabTypographyEl, toastEl, typographyDiagnosticsEl, typographyItemsEl, typographyStylesEl, windowToggleButtonEl, type ActionTarget, type ActiveTab, type ToastLevel, type UiColorStyle, type UiEffectStyle, type UiItem, type UiPrefs, type UiTextStyle } from "./ui-context";
 
 
 // ── i18n ──────────────────────────────────────────────────────────────────────
@@ -731,6 +731,7 @@ colorAliasEnabledEl.addEventListener("change", () => {
 });
 scaleSnapEl.addEventListener("change", () => { persistPrefs(); render(); scheduleImpactPreview(); });
 matchExistingEl.addEventListener("change", () => { persistPrefs(); scheduleImpactPreview(); });
+primitiveStyleEl.addEventListener("change", () => { persistPrefs(); render(); scheduleImpactPreview(); });
 colorToleranceEl.addEventListener("change", () => {
   persistPrefs();
   render();
@@ -913,7 +914,8 @@ function persistPrefs() {
       colorAliasEnabled: colorAliasEnabledEl.checked,
       colorTolerance: colorToleranceEl.value,
       scaleSnap: scaleSnapEl.checked,
-      matchExisting: matchExistingEl.checked
+      matchExisting: matchExistingEl.checked,
+      primitiveStyle: primitiveStyleEl.value
     } as UiPrefs
   });
 }
@@ -996,11 +998,12 @@ function applyPrefs(prefs: Partial<UiPrefs>) {
   if (typeof prefs.colorAliasEnabled === "boolean") colorAliasEnabledEl.checked = prefs.colorAliasEnabled;
   if (typeof prefs.matchExisting === "boolean") matchExistingEl.checked = prefs.matchExisting;
   if (typeof prefs.scaleSnap === "boolean") scaleSnapEl.checked = prefs.scaleSnap;
+  if (prefs.primitiveStyle === "scale" || prefs.primitiveStyle === "value") primitiveStyleEl.value = prefs.primitiveStyle;
   if (typeof prefs.colorTolerance === "string" && Array.from(colorToleranceEl.options).some(o => o.value === prefs.colorTolerance)) colorToleranceEl.value = prefs.colorTolerance;
   syncPresetSelect();
   syncSegments();
   // Keep Advanced closed by default, but open it when a saved choice is active so it is never hidden.
-  if (matchExistingEl.checked || scaleSnapEl.checked || gridEnabledEl.checked || colorAliasEnabledEl.checked || Number(colorToleranceEl.value) > 0) advancedOptionsEl.open = true;
+  if (matchExistingEl.checked || scaleSnapEl.checked || gridEnabledEl.checked || colorAliasEnabledEl.checked || primitiveStyleEl.value === "scale" || Number(colorToleranceEl.value) > 0) advancedOptionsEl.open = true;
   updateGridConfigVisibility();
   updateGridBaseUnitVisibility();
   updateGridCustomStepsVisibility();

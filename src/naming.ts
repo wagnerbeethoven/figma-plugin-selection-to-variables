@@ -25,6 +25,11 @@ export function colorPrimitiveName(c: { r: number; g: number; b: number; a: numb
   return "primitive/color/" + bucket + "-" + hex + alpha + (precise ? "-" + stableSuffix(JSON.stringify(c)) : "");
 }
 
+/** The same palette bucket without the hex suffix: "primitive/color/blue/300". Several colors can share it, so callers must check for collisions. */
+export function colorScaleName(c: { r: number; g: number; b: number; a: number }): string {
+  return "primitive/color/" + rgbaToPaletteName(c.r, c.g, c.b, c.a);
+}
+
 export function primitiveName(type: string, category: string, value: unknown): string {
   if (type === "COLOR") return colorPrimitiveName(value as Parameters<typeof colorPrimitiveName>[0]);
   if (type === "FLOAT") return `primitive/${numericPurpose(category)}/${normalizeNumber(round(Number(value)))}`;

@@ -1,10 +1,11 @@
-import { primitiveName, colorPrimitiveName, numericPurpose, type NamingMode } from "./naming";
+import { primitiveName, colorPrimitiveName, colorScaleName, numericPurpose, type NamingMode } from "./naming";
 import { PlanError } from "./plan-errors";
 import { sanitizeVariableName, buildGridStepName, clusterColors, colorDistance, COMMON_FONT_SIZES, COMMON_RADII, generateGridScale, round, snapToScale, type ColorValue, type GridConfig, type VariableKind } from "./shared";
 
 export type PlannedItem = { id: string; name: string; type: VariableKind; value: unknown; include: boolean; category?: string; primitiveName?: string; occurrences?: number };
 export type VariableSnapshot = { id: string; name: string; type: string; value: unknown };
-export type PlanOptions = { namingMode?: NamingMode; colorAliasEnabled?: boolean; colorTolerance?: number; scaleSnap?: boolean; matchExisting?: boolean; gridConfig?: GridConfig };
+export type PrimitiveStyle = "value" | "scale";
+export type PlanOptions = { primitiveStyle?: PrimitiveStyle; namingMode?: NamingMode; colorAliasEnabled?: boolean; colorTolerance?: number; scaleSnap?: boolean; matchExisting?: boolean; gridConfig?: GridConfig };
 export type PlanEntry = { item: PlannedItem; name: string; value: unknown; rootName?: string; action: "create" | "reuse" | "update" | "link"; linkedId?: string; linkedName?: string };
 
 export function equalValues(a: unknown, b: unknown): boolean {
@@ -61,8 +62,24 @@ export function buildVariablePlan(items: PlannedItem[], options: PlanOptions, ta
     included.filter(item => item.type === "COLOR").map(item => ({ id: item.id, value: item.value as ColorValue, weight: item.occurrences ?? 1 })),
     options.colorTolerance ?? 0,
   );
+  // Scale style ("blue/300") is used only while exactly one value claims a name; otherwise the hex name keeps values apart.
+  const scale = options.primitiveStyle === "scale";
+  const colorValue = (item: PlannedItem) => (merged.get(item.id) ?? item.value) as ColorValue;
+  const claims = new Map<string, Set<string>>();
+  if (scale) for (const item of included) {
+    if (item.type !== "COLOR") continue;
+    const value = colorValue(item), key = colorScaleName(value);
+    (claims.get(key) ?? claims.set(key, new Set()).get(key)!).add(JSON.stringify([value.r, value.g, value.b, value.a]));
+  }
+  const scaleOrValueName = (value: ColorValue) => {
+    const clean = colorScaleName(value), taken = rootsByName.get(clean);
+    const free = !taken || equalValues(taken.value, value);
+    return free && (claims.get(clean)?.size ?? 0) <= 1 ? clean : colorPrimitiveName(value);
+  };
   return included.map(item => {
     let name = sanitizeVariableName(item.name);
+    // A color variable still carrying its generated hex name takes the scale name; edited names are left alone.
+    if (scale && item.type === "COLOR" && item.name === colorPrimitiveName(item.value as ColorValue)) name = sanitizeVariableName(scaleOrValueName(colorValue(item)));
     const legacyName = item.type === "COLOR" ? legacyColorName(item) : undefined;
     if (legacyName && !byName.has(name) && byName.has(legacyName)) name = legacyName;
     if (!name || name.split("/").some(part => !part.trim())) throw new PlanError("empty_name");
@@ -84,9 +101,10 @@ export function buildVariablePlan(items: PlannedItem[], options: PlanOptions, ta
       value = snapToScale(Number(value), purpose === "radius" ? COMMON_RADII : COMMON_FONT_SIZES);
       rootName = primitiveName("FLOAT", item.category ?? "", value);
     }
+    if (scale && item.type === "COLOR") rootName = scaleOrValueName(value as ColorValue);
     const aliases = options.namingMode === "semantic" || (item.type === "COLOR" && (options.colorAliasEnabled || (options.colorTolerance ?? 0) > 0)) || snap || scaleSnap;
     rootName = aliases ? sanitizeVariableName(rootName ?? primitiveName(item.type, item.category ?? "size", value)) : undefined;
-    if (rootName && item.type === "COLOR") {
+    if (rootName && item.type === "COLOR" && !scale) {
       const legacyRoot = legacyColorName({ ...item, name: rootName, value });
       if (legacyRoot && !rootsByName.has(rootName) && rootsByName.has(legacyRoot)) rootName = legacyRoot;
     }
