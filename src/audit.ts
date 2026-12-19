@@ -1,5 +1,6 @@
 import { clusterColors, COMMON_FONT_SIZES, type ColorValue } from "./shared";
 import { numericPurpose } from "./naming";
+import { summarizeContrast, type ContrastScan, type ContrastSummary } from "./contrast";
 
 export type AuditItem = { id: string; type: "COLOR" | "STRING" | "FLOAT"; category: string; value: unknown; occurrences?: number };
 
@@ -9,6 +10,7 @@ export type AuditReport = {
   fontSizes: { unique: number; offScale: number[] };
   spacing: { unique: number; offGrid: number[] };
   radii: { unique: number };
+  contrast?: ContrastSummary;
 };
 
 /**
@@ -22,6 +24,7 @@ export function consistencyScore(report: AuditReport): number | null {
   if (report.colorStyles.total > 0) shares.push(report.colorStyles.nearDuplicates / report.colorStyles.total);
   if (report.fontSizes.unique > 0) shares.push(report.fontSizes.offScale.length / report.fontSizes.unique);
   if (report.spacing.unique > 0) shares.push(report.spacing.offGrid.length / report.spacing.unique);
+  if (report.contrast && report.contrast.pairs > 0) shares.push(report.contrast.failing / report.contrast.pairs);
   if (shares.length === 0) return null;
   const average = shares.reduce((sum, share) => sum + share, 0) / shares.length;
   return Math.round(100 * (1 - average));
@@ -49,6 +52,13 @@ export function auditToCsv(report: AuditReport, score: number | null): string {
     ["spacing", "off_grid_count", report.spacing.offGrid.length],
     ["spacing", "off_grid_values", report.spacing.offGrid.join(" ")],
     ["radii", "unique", report.radii.unique],
+    ...(report.contrast ? ([
+      ["contrast", "pairs", report.contrast.pairs],
+      ["contrast", "failing_pairs", report.contrast.failing],
+      ["contrast", "uses", report.contrast.uses],
+      ["contrast", "failing_uses", report.contrast.failingUses],
+      ["contrast", "skipped_texts", report.contrast.skipped],
+    ] as Array<[string, string, string | number]>) : []),
   ];
   return ["area,metric,value", ...rows.map(row => row.map(csvCell).join(","))].join("\n") + "\n";
 }
@@ -61,7 +71,7 @@ export function auditToMarkdown(title: string, lines: string[]): string {
 const sortedUnique =(values: number[]) => [...new Set(values)].sort((a, b) => a - b);
 
 /** Read-only consistency summary of a scan. Creates nothing. */
-export function buildAuditReport(items: AuditItem[], gridUnit = 4, colorStyles: Array<{ name: string; value: ColorValue }> = []): AuditReport {
+export function buildAuditReport(items: AuditItem[], gridUnit = 4, colorStyles: Array<{ name: string; value: ColorValue }> = [], contrast?: ContrastScan): AuditReport {
   const colorEntries = items
     .filter(item => item.type === "COLOR")
     .map(item => ({ id: item.id, value: item.value as ColorValue, weight: item.occurrences ?? 1 }));
@@ -79,10 +89,20 @@ export function buildAuditReport(items: AuditItem[], gridUnit = 4, colorStyles: 
     fontSizes: { unique: fontSizes.length, offScale: fontSizes.filter(v => !COMMON_FONT_SIZES.includes(v)) },
     spacing: { unique: spacing.length, offGrid: spacing.filter(v => v % gridUnit !== 0) },
     radii: { unique: radii.length },
+    contrast: summarizeContrast(contrast),
   };
 }
 
 type Translate = (key: string, params?: Record<string, string | number>) => string;
+
+function contrastLines(contrast: ContrastSummary | undefined, translate: Translate): string[] {
+  if (!contrast || (contrast.pairs === 0 && contrast.skipped === 0)) return [];
+  return [
+    ...(contrast.pairs > 0 ? [translate(contrast.failing ? "audit_contrast" : "audit_contrast_ok", { pairs: contrast.pairs, failing: contrast.failing, uses: contrast.failingUses })] : []),
+    ...contrast.worst.map(entry => translate("audit_contrast_worst", { fg: entry.fg, bg: entry.bg, ratio: entry.ratio, required: entry.required, count: entry.count, sample: entry.sample })),
+    ...(contrast.skipped > 0 ? [translate("audit_contrast_skipped", { count: contrast.skipped })] : []),
+  ];
+}
 
 /** Lines shown in the consistency report, in order. Empty categories are omitted. */
 export function buildAuditLines(report: AuditReport, score: number | null, projected: number | null, translate: Translate): string[] {
@@ -96,5 +116,6 @@ export function buildAuditLines(report: AuditReport, score: number | null, proje
     ...(report.spacing.unique > 0 ? [noEmptyList(translate("audit_spacing", { unique: report.spacing.unique, off: report.spacing.offGrid.length, list: list(report.spacing.offGrid) }))] : []),
     ...(report.radii.unique > 0 ? [translate("audit_radii", report.radii)] : []),
     ...(report.colorStyles.nearDuplicates ? [translate("audit_color_styles", report.colorStyles)] : []),
+    ...contrastLines(report.contrast, translate),
   ];
 }

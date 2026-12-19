@@ -30,7 +30,7 @@ export function renderAuditReport(hasResults: boolean, projectedScore: () => num
   auditCopyButtonEl.disabled = auditCsvButtonEl.disabled = true;
   if (!hasResults) return;
   const loc = state.locale;
-  const report = buildAuditReport(state.items, 4, state.colorStyles.map(s => ({ name: s.name, value: s.value })));
+  const report = buildAuditReport(state.items, 4, state.colorStyles.map(s => ({ name: s.name, value: s.value })), state.contrast);
   const score = consistencyScore(report);
   const projected = projectedScore();
   const lines = buildAuditLines(report, score, projected, (key, params) => t(key, loc, params));

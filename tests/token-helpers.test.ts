@@ -5,6 +5,7 @@ import { reconcileReview, matchesSearch } from "../src/review";
 import { buildVariablePlan, resolveAliasValue, roleKey } from "../src/variable-plan";
 import { CLEANUP_PRESETS, detectPreset } from "../src/presets";
 import { auditToCsv, auditToMarkdown, buildAuditLines, buildAuditReport, consistencyScore } from "../src/audit";
+import { blend, contrastRatio, isLargeText, summarizeContrast, toHex } from "../src/contrast";
 import { renameForCategory, roleFromShape, roleOf, suggestRole, withRole } from "../src/color-role";
 import { applyNewVariableMeta, scopesFor, scopesForItem, webCodeSyntax } from "../src/variable-meta";
 import { colorPrimitiveName, colorScaleName, primitiveName, suggestedName, semanticContext, disambiguateTokenNames } from "../src/naming";
@@ -663,4 +664,47 @@ test("role matching stays out of the way when it is ambiguous or not semantic", 
   assert.equal(primitive[0].matchedFrom, undefined);
   const wrongType = buildVariablePlan([item("a", "semantic/color/text/default-a1")], { namingMode: "semantic" }, [{ id: "v1", name: "semantic/color/text/default", type: "FLOAT", value: 1 }], []);
   assert.equal(wrongType[0].matchedFrom, undefined);
+});
+
+test("contrast ratios follow WCAG and large text needs less", () => {
+  const black = { r: 0, g: 0, b: 0, a: 1 }, white = { r: 1, g: 1, b: 1, a: 1 };
+  assert.equal(Math.round(contrastRatio(black, white)), 21);
+  const gray = { r: 0x77 / 255, g: 0x77 / 255, b: 0x77 / 255, a: 1 };
+  assert.ok(contrastRatio(gray, white) < 4.5 && contrastRatio(gray, white) > 4.4, "#777 on white is just below AA");
+  assert.equal(isLargeText(24, false), true);
+  assert.equal(isLargeText(19, true), true);
+  assert.equal(isLargeText(19, false), false);
+  assert.equal(toHex({ r: 1, g: 0.5, b: 0, a: 1 }), "#FF8000");
+  const half = blend({ r: 0, g: 0, b: 0, a: 0.5 }, white);
+  assert.ok(Math.abs(half.r - 0.5) < 1e-9);
+});
+
+test("the contrast summary counts failing pairs and uses, sorts by use and reports the worst", () => {
+  const gray = { r: 0.5, g: 0.5, b: 0.5, a: 1 }, white = { r: 1, g: 1, b: 1, a: 1 }, black = { r: 0, g: 0, b: 0, a: 1 };
+  const summary = summarizeContrast({ skipped: 2, pairs: [
+    { fg: black, bg: white, large: false, count: 10, sample: "ok" },
+    { fg: gray, bg: white, large: false, count: 3, sample: "small" },
+    { fg: gray, bg: white, large: true, count: 5, sample: "big" },
+  ] })!;
+  assert.equal(summary.pairs, 3);
+  assert.equal(summary.failing, 1, "the same gray passes at large size (3:1)");
+  assert.equal(summary.failingUses, 3);
+  assert.equal(summary.uses, 18);
+  assert.equal(summary.skipped, 2);
+  assert.equal(summary.worst[0].sample, "small");
+  assert.equal(summary.worst[0].required, 4.5);
+  assert.equal(summarizeContrast(undefined), undefined);
+});
+
+test("contrast failures lower the score, appear in the lines and in the CSV", () => {
+  const gray = { r: 0.6, g: 0.6, b: 0.6, a: 1 }, white = { r: 1, g: 1, b: 1, a: 1 };
+  const withoutContrast = buildAuditReport([], 4, []);
+  assert.equal(consistencyScore(withoutContrast), null);
+  const report = buildAuditReport([], 4, [], { skipped: 1, pairs: [{ fg: gray, bg: white, large: false, count: 4, sample: "Card > Label" }] });
+  assert.equal(consistencyScore(report), 0);
+  const lines = buildAuditLines(report, 0, null, (key, params) => key + JSON.stringify(params ?? {}));
+  assert.ok(lines.some(line => line.startsWith("audit_contrast{") && line.includes('"failing":1')));
+  assert.ok(lines.some(line => line.startsWith("audit_contrast_worst") && line.includes("Card > Label")));
+  assert.ok(lines.some(line => line.startsWith("audit_contrast_skipped")));
+  assert.match(auditToCsv(report, 0), /contrast,failing_pairs,1/);
 });

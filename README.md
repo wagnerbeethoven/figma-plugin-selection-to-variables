@@ -178,7 +178,7 @@ npx tsc --noEmit
 - `src/code.ts` - plugin backend: message handling, variable and style creation, application to layers
 - `src/scan-items.ts` - collects token candidates (colors, text, sizes, spacing) from layers
 - `src/style-candidates.ts` - reads and names text, color and effect styles from layers
-- `src/value-helpers.ts`, `src/node-access.ts`, `src/variable-meta.ts` (scopes and code syntax for new variables), `src/color-role.ts` (color roles and the rules that suggest them), `src/ui-roles.ts` (suggestion panel) - value helpers, type guards and typed access to node properties
+- `src/value-helpers.ts`, `src/node-access.ts`, `src/variable-meta.ts` (scopes and code syntax for new variables), `src/color-role.ts` (color roles and the rules that suggest them), `src/contrast.ts` and `src/contrast-scan.ts` (WCAG contrast of text over its background), `src/ui-roles.ts` (suggestion panel) - value helpers, type guards and typed access to node properties
 - `src/second-mode.ts` - writes a second mode from matching frames
 - `src/undo-journal.ts` - snapshots and restore for the undo action
 - `src/variable-plan.ts` - pure preflight plan shared by preview and creation

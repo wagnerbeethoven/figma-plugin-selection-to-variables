@@ -1,3 +1,5 @@
+import { collectContrast } from "./contrast-scan";
+import type { ContrastScan } from "./contrast";
 import { applyNewVariableMeta } from "./variable-meta";
 import { beginJournal, journalNode, journalSize, undoJournal } from "./undo-journal";
 import { applyModeValues, ensureMode } from "./second-mode";
@@ -34,6 +36,7 @@ type ScanPayload = {
   requestId?: number;
   type: "scan-result";
   items: RawItem[];
+  contrast?: ContrastScan;
   colorStyles: Array<{
     key: string;
     name: string;
@@ -405,11 +408,12 @@ function postScanResult(silent = false) {
     return;
   }
 
-  const { items, colorStyles, effectStyles, textStyles, textStyleDiagnostics, selectedNodeTypes, acceptedNodeTypes } = scanSelection(silent);
+  const { items, colorStyles, effectStyles, textStyles, textStyleDiagnostics, selectedNodeTypes, acceptedNodeTypes, contrast } = scanSelection(silent);
   const response: ScanPayload = {
     requestId: operation.requestId,
     type: "scan-result",
     items,
+    contrast,
     colorStyles: serializeColorStyles(colorStyles),
     effectStyles: serializeEffectStyles(effectStyles),
     textStyles: serializeTextStyles(textStyles),
@@ -441,6 +445,7 @@ function scanSelection(silent = false): {
   textStyleDiagnostics: TextStyleDiagnostics;
   selectedNodeTypes: string[];
   acceptedNodeTypes: string[];
+  contrast?: ContrastScan;
 } {
   const selection = currentSelection();
   const selectedNodeTypes = selection.map((node) => node.type);
@@ -501,6 +506,7 @@ function scanSelection(silent = false): {
     colorStyles,
     effectStyles,
     textStyles: textStyleResult.candidates,
+    contrast: collectContrast(entries),
     textStyleDiagnostics: textStyleResult.diagnostics,
     selectedNodeTypes,
     acceptedNodeTypes: validSelection.map((node) => node.type)

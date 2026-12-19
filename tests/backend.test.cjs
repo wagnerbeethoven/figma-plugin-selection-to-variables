@@ -530,3 +530,26 @@ test('second mode pairs by layer path even when the dark frame has extra layers'
   assert.equal(writes.length, 1);
   assert.equal(writes[0][1].r, 0.2, 'the Bg layer is paired, not the extra layer');
 });
+
+test('scan measures text contrast against a covering sibling or the nearest ancestor fill and skips what it cannot judge', async () => {
+  const b = backend();
+  const solid = (r, g, bl, opacity) => ({ type: 'SOLID', color: { r, g, b: bl }, ...(opacity === undefined ? {} : { opacity }) });
+  const box = (x, y, w, h) => ({ x, y, width: w, height: h });
+  const frame = { id: 'f', type: 'FRAME', name: 'Card', visible: true, opacity: 1, fills: [solid(1, 1, 1)], absoluteBoundingBox: box(0, 0, 300, 200), children: [] };
+  const dark = { id: 'bg', type: 'RECTANGLE', name: 'Bar', visible: true, opacity: 1, fills: [solid(0.1, 0.1, 0.1)], absoluteBoundingBox: box(0, 0, 300, 60), parent: frame };
+  const text = (id, fill, y, size = 14, extra = {}) => ({ id, type: 'TEXT', name: id, characters: id, visible: true, opacity: 1, fontSize: size, fontName: { family: 'Inter', style: 'Regular' }, lineHeight: { unit: 'PIXELS', value: 20 }, letterSpacing: { unit: 'PIXELS', value: 0 }, paragraphSpacing: 0, textCase: 'ORIGINAL', textDecoration: 'NONE', fills: [fill], absoluteBoundingBox: box(10, y, 100, 20), parent: frame, ...extra });
+  const onDark = text('light-on-dark', solid(1, 1, 1), 10);
+  const grayOnWhite = text('gray-on-white', solid(0.6, 0.6, 0.6), 100);
+  const grayBig = text('gray-big', solid(0.6, 0.6, 0.6), 130, 28);
+  const gradient = text('gradient-text', { type: 'GRADIENT_LINEAR' }, 160);
+  frame.children = [dark, onDark, grayOnWhite, grayBig, gradient];
+  b.figma.currentPage.selection = [frame];
+  await b.send({ type: 'scan-selection' });
+  const { contrast } = b.messages.find(m => m.type === 'scan-result');
+  assert.ok(contrast, 'the scan reports contrast');
+  const byKey = new Map(contrast.pairs.map(p => [`${Math.round(p.fg.r * 255)}|${Math.round(p.bg.r * 255)}|${p.large}`, p]));
+  assert.ok(byKey.get('255|26|false'), 'white text is judged against the covering dark rectangle, not the white frame');
+  assert.ok(byKey.get('153|255|false'), 'gray text on the white frame');
+  assert.ok(byKey.get('153|255|true'), 'a 28px text counts as large');
+  assert.equal(contrast.skipped, 1, 'a gradient-filled text cannot be judged');
+});

@@ -1,3 +1,4 @@
+import type { ContrastScan } from "./contrast";
 import type { Locale } from "./i18n";
 import type { NamingMode, TokenBinding } from "./naming";
 import type { SnapMode } from "./shared";
@@ -188,6 +189,7 @@ export const state: {
   effectStyles: UiEffectStyle[];
   textStyles: UiTextStyle[];
   textStyleDiagnostics: UiTextStyleDiagnostics;
+  contrast?: ContrastScan;
   selectionCount: number;
   repeatedCount: number;
   collections: UiCollectionOption[];

@@ -18,6 +18,7 @@ export function renderWhatsNew(locale: Locale) {
     "release_undo_mode",
     "release_structure",
     "release_roles",
+    "release_contrast",
     "release_naming",
     "release_review",
     "release_preview",

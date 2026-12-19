@@ -441,7 +441,7 @@ function projectedScore(): number | null {
     tolerance
   );
   const projected = included.filter(item => !absorbed.has(item.id)).map(item => ({ ...item, value: snappedValue(item) }));
-  return consistencyScore(buildAuditReport(projected, 4, state.colorStyles.map(s => ({ name: s.name, value: s.value }))));
+  return consistencyScore(buildAuditReport(projected, 4, state.colorStyles.map(s => ({ name: s.name, value: s.value })), state.contrast));
 }
 
 initPresets();
@@ -577,6 +577,7 @@ const messageHandlers: Record<string, (message: any) => void> = {
     if (changedCount) showToast("warning", t("review_changed", state.locale, {count:changedCount}));
     scheduleImpactPreview();
     state.textStyleDiagnostics = message.textStyleDiagnostics ?? state.textStyleDiagnostics;
+    state.contrast = message.contrast;
     state.selectionCount = message.selectionCount;
     state.repeatedCount = message.repeatedCount;
     state.selectedNodeTypes = Array.isArray(message.selectedNodeTypes) ? message.selectedNodeTypes : [];
@@ -769,14 +770,14 @@ syncStepUI();
 
 // ── Render ────────────────────────────────────────────────────────────────────
 /** The report only depends on the scanned values, what is included, the cleanup options and the language, so search, tab and filter changes skip it. */
-let lastAudit: { items: unknown; styles: unknown; key: string } | null = null;
+let lastAudit: { items: unknown; styles: unknown; contrast: unknown; key: string } | null = null;
 function renderAuditIfChanged() {
   const key = [
     state.locale, getColorTolerance(), scaleSnapEl.checked, JSON.stringify(getGridConfig()), state.items.length, state.colorStyles.length,
     state.items.map(item => (item.include ? "1" : "0")).join(""),
   ].join("|");
-  if (lastAudit && lastAudit.items === state.items && lastAudit.styles === state.colorStyles && lastAudit.key === key) return;
-  lastAudit = { items: state.items, styles: state.colorStyles, key };
+  if (lastAudit && lastAudit.items === state.items && lastAudit.styles === state.colorStyles && lastAudit.contrast === state.contrast && lastAudit.key === key) return;
+  lastAudit = { items: state.items, styles: state.colorStyles, contrast: state.contrast, key };
   renderAuditReport(hasResults(), projectedScore);
 }
 
