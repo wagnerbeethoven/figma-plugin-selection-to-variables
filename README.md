@@ -175,18 +175,21 @@ npx tsc --noEmit
 
 ## Project Structure
 
-- `src/code.ts` - plugin logic (scan, creation, application, second mode)
+- `src/code.ts` - plugin backend: message handling, variable and style creation, application to layers
+- `src/scan-items.ts` - collects token candidates (colors, text, sizes, spacing) from layers
+- `src/style-candidates.ts` - reads and names text, color and effect styles from layers
+- `src/value-helpers.ts` - value helpers and type guards for the backend
+- `src/second-mode.ts` - writes a second mode from matching frames
+- `src/undo-journal.ts` - snapshots and restore for the undo action
 - `src/variable-plan.ts` - pure preflight plan shared by preview and creation
 - `src/design-guide.ts` - Design Guide generator
-- `src/undo-journal.ts` - snapshots and restore for the undo action
-- `src/audit.ts` - consistency report, score, CSV and Markdown
-- `src/presets.ts` - cleanup presets
 - `src/export-tokens.ts` - JSON, DTCG, CSS and Tailwind output
-- `src/second-mode.ts` - writes a second mode from matching frames
-- `src/value-helpers.ts` - value helpers and type guards for the backend
-- `src/ui-format.ts`, `src/ui-dom.ts` - pure formatting helpers and browser helpers (download, clipboard) for the UI
-- `src/ui.html` - UI template
-- `src/ui.ts` - UI behavior
+- `src/audit.ts`, `src/presets.ts` - consistency report and cleanup presets
+- `src/ui.html`, `src/ui.ts` - UI template and main UI flow
+- `src/ui-context.ts` - UI types, DOM references and review state
+- `src/ui-cards.ts` - review cards, grouped lists and pagination
+- `src/ui-options.ts`, `src/ui-presets.ts`, `src/ui-audit.ts`, `src/ui-about.ts` - option readers, presets, report panel and About dialog
+- `src/ui-format.ts`, `src/ui-dom.ts` - pure formatting helpers and browser helpers (download, clipboard)
 - `tests/` - test files
 - `assets/img/` - plugin assets
 - `manifest.json` - Figma plugin manifest
