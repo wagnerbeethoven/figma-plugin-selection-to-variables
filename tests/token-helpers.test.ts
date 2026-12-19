@@ -213,7 +213,8 @@ test("buildTokenTree nests tokens by variable path", () => {
         green: {
           "500": {
             value: "#00ff00", type: "color", category: "palette",
-            occurrences: 3, description: "base", sources: ["Button"]
+            occurrences: 3, description: "base", sources: ["Button"],
+            hiddenFromPublishing: true, codeSyntax: "var(--color-palette-green-500)"
           }
         }
       },
@@ -225,7 +226,9 @@ test("buildTokenTree nests tokens by variable path", () => {
             category: "action/primary",
             occurrences: 3,
             description: "base",
-            sources: ["Button"]
+            sources: ["Button"],
+            scopes: ["FRAME_FILL", "SHAPE_FILL"],
+            codeSyntax: "var(--color-action-primary-base)"
           }
         }
       }
@@ -239,7 +242,9 @@ test("buildTokenTree nests tokens by variable path", () => {
             category: "layout/gap",
             occurrences: 4,
             description: "16px",
-            sources: ["Card"]
+            sources: ["Card"],
+            scopes: ["GAP"],
+            codeSyntax: "var(--size-layout-gap-16)"
           }
         }
       }
@@ -707,4 +712,20 @@ test("contrast failures lower the score, appear in the lines and in the CSV", ()
   assert.ok(lines.some(line => line.startsWith("audit_contrast_worst") && line.includes("Card > Label")));
   assert.ok(lines.some(line => line.startsWith("audit_contrast_skipped")));
   assert.match(auditToCsv(report, 0), /contrast,failing_pairs,1/);
+});
+
+test("exports carry scopes, code syntax and primitive visibility; DTCG puts them in $extensions", () => {
+  const color = { r: 0.1, g: 0.1, b: 0.1, a: 1 };
+  const tree = buildTokenTree([
+    { name: "semantic/color/text/default", primitiveName: "primitive/color/gray/900", type: "COLOR" as VariableKind, category: "text", description: "", occurrences: 2, sources: [], value: color },
+  ]);
+  const dtcg = JSON.parse(formatTokens(tree, "dtcg")) as any;
+  const alias = dtcg.semantic.color.text.default, root = dtcg.primitive.color.gray["900"];
+  assert.deepEqual(alias.$extensions["com.selection-to-variables"], { scopes: ["TEXT_FILL"], codeSyntax: { web: "var(--semantic-color-text-default)" } });
+  assert.deepEqual(root.$extensions["com.selection-to-variables"], { hiddenFromPublishing: true, codeSyntax: { web: "var(--primitive-color-gray-900)" } });
+  assert.equal(alias.$value, "{primitive.color.gray.900}");
+  const json = JSON.parse(formatTokens(tree, "json")) as any;
+  assert.deepEqual(json.tokens.semantic.color.text.default.scopes, ["TEXT_FILL"]);
+  assert.equal(json.tokens.primitive.color.gray["900"].scopes, undefined);
+  assert.doesNotMatch(formatTokens(tree, "css"), /scopes|hiddenFromPublishing/);
 });

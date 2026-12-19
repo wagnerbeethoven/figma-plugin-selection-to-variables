@@ -1,4 +1,5 @@
 import { numericPurpose } from "./naming";
+import { slugify } from "./shared";
 import { roleOf, type RoleVotes } from "./color-role";
 
 /** Where a variable may be picked in Figma. Kept out of code.ts so it can be tested without the Figma API. */
@@ -40,8 +41,7 @@ export function scopesForItem(item: { type: string; category?: string; roleVotes
 
 /** "semantic/color/action/button" becomes "var(--semantic-color-action-button)". */
 export function webCodeSyntax(name: string): string {
-  const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
-  return `var(--${slug})`;
+  return `var(--${name.split("/").map(slugify).filter(Boolean).join("-")})`;
 }
 
 export type VariableMetaTarget = {

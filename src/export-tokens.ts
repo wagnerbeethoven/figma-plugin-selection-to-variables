@@ -1,4 +1,6 @@
 import { slugify, rgbaToPaletteName, type VariableKind } from "./shared";
+import { scopesForItem, webCodeSyntax } from "./variable-meta";
+import type { RoleVotes } from "./color-role";
 
 export type ExportableValue =
   | {
@@ -19,6 +21,10 @@ export type ExportableItem = {
   occurrences: number;
   sources: string[];
   value: ExportableValue;
+  roleVotes?: RoleVotes;
+  roleEdited?: boolean;
+  /** A shared value that other tokens reference: hidden from publishing, usable anywhere. */
+  primitive?: boolean;
 };
 
 export type TokenLeaf = {
@@ -28,6 +34,10 @@ export type TokenLeaf = {
   occurrences: number;
   description: string;
   sources: string[];
+  /** Where the variable can be picked in Figma; omitted for primitives. */
+  scopes?: string[];
+  hiddenFromPublishing?: boolean;
+  codeSyntax: string;
 };
 
 export type TokenTree = {
@@ -44,7 +54,7 @@ export function buildTokenTree(items: ExportableItem[]): TokenTree {
       if (existing && JSON.stringify(existing.value) !== JSON.stringify(item.value)) {
         throw new Error(`Conflicting primitive value: ${name}`);
       }
-      if (!existing) roots.set(name, { ...item, name });
+      if (!existing) roots.set(name, { ...item, name, primitive: item.name !== name });
       if (item.name !== name) aliases.push({ ...item, value: `{${name.replace(/\//g, ".")}}` });
     }
     return buildRawTree([...roots.values(), ...aliases]);
@@ -77,7 +87,7 @@ export function buildTokenTree(items: ExportableItem[]): TokenTree {
   const paletteItems: ExportableItem[] = [];
   for (const [valueKey, paletteName] of paletteMap) {
     const source = valueToItem.get(valueKey)!;
-    paletteItems.push({ ...source, name: `color/palette/${paletteName}`, category: "palette" });
+    paletteItems.push({ ...source, name: `color/palette/${paletteName}`, category: "palette", primitive: true });
   }
 
   // Semantic items — references to palette. DTCG reference paths nest with ".",
@@ -133,7 +143,9 @@ export function buildTokenLeaf(item: ExportableItem): TokenLeaf {
     category: item.category,
     occurrences: item.occurrences,
     description: item.description,
-    sources: item.sources
+    sources: item.sources,
+    ...(item.primitive ? { hiddenFromPublishing: true } : { scopes: scopesForItem(item) as string[] }),
+    codeSyntax: webCodeSyntax(item.name),
   };
 }
 
@@ -240,6 +252,7 @@ export function formatTokens(tree: TokenTree, format: ExportFormat, meta?: Recor
         $value: leaf.type === "number" && !isRef ? `${leaf.value}px` : leaf.value,
         $type: type,
         ...(leaf.description ? { $description: leaf.description } : {}),
+        $extensions: { "com.selection-to-variables": { ...(leaf.scopes ? { scopes: leaf.scopes } : {}), ...(leaf.hiddenFromPublishing ? { hiddenFromPublishing: true } : {}), codeSyntax: { web: leaf.codeSyntax } } },
       };
     }
     return JSON.stringify(out, null, 2);
