@@ -261,121 +261,100 @@ let scanScope: "selection" | "page" = "selection";
 let scannedScope: "selection" | "page" = "selection";
 function currentSelection() { return operationSelection ?? figma.currentPage.selection; }
 
-const handleMessage = async (
-  message:
-    | ScanRequest
-    | CreatePayload
-    | CreateTextStylesPayload
-    | CreateColorStylesPayload
-    | CreateEffectStylesPayload
-    | GenerateDesignSystemPayload
-    | LoadPrefsRequest
-    | SavePrefsRequest
-    | JournalRequest
-    | ModeRequest
-    | ResizeWindowRequest
-    | OpenUrlRequest
-) => {
+type PluginMessage =
+  | ScanRequest
+  | CreatePayload
+  | CreateTextStylesPayload
+  | CreateColorStylesPayload
+  | CreateEffectStylesPayload
+  | GenerateDesignSystemPayload
+  | LoadPrefsRequest
+  | SavePrefsRequest
+  | JournalRequest
+  | ModeRequest
+  | ResizeWindowRequest
+  | OpenUrlRequest;
+
+/** The member of the message union handled for one `type` value (some members cover several types). */
+type MessageFor<T extends string, U = PluginMessage> = U extends { type: infer X } ? (T extends X ? U : never) : never;
+type HandlerMap = { [T in PluginMessage["type"]]: (message: MessageFor<T>) => void | Promise<void> };
+
+const handlers: HandlerMap = {
+  "scan-selection"(message) {
+    if (message.namingMode) setNamingMode(message.namingMode);
+    if (message.locale) currentLocale = message.locale;
+    if (scanScope === "page" && !message.confirmed) {
+      const layers = countLayers(currentSelection());
+      if (layers > PAGE_SCAN_WARN_NODES) {
+        // Nothing was scanned: keep the scope of the results the UI still shows.
+        scanScope = scannedScope;
+        figma.ui.postMessage({ type: "scan-large", layers, requestId: activeRequestId });
+        return;
+      }
+    }
+    postFeedback("info", t("backend_scanning", currentLocale));
+    postScanResult();
+    scannedScope = scanScope;
+  },
+  "preview-variables": (message) => previewVariables(message),
+  async "create-variables"(message) {
+    postFeedback("info", t("backend_creating_variables", currentLocale));
+    await createVariables(message);
+  },
+  async "create-text-styles"(message) {
+    postFeedback("info", t("backend_creating_text_styles", currentLocale));
+    await createTextStyles(message);
+  },
+  async "create-color-styles"(message) {
+    postFeedback("info", t("backend_creating_color_styles", currentLocale));
+    await createColorStyles(message);
+  },
+  async "create-effect-styles"(message) {
+    postFeedback("info", t("backend_creating_effect_styles", currentLocale));
+    await createEffectStyles(message);
+  },
+  "load-prefs": () => loadStartupData(),
+  async "save-prefs"(message) {
+    autoScanSelection = message.prefs.autoScanSelection;
+    if (message.prefs.namingMode) setNamingMode(message.prefs.namingMode);
+    if (message.prefs.locale) currentLocale = message.prefs.locale;
+    await figma.clientStorage.setAsync("ui-prefs", message.prefs);
+  },
+  "set-mode-base"() {
+    modeBaseIds = currentSelection().filter(isAllowedSelectionNode).map(node => node.id);
+    figma.ui.postMessage({ type: "mode-base-set", count: modeBaseIds.length });
+  },
+  async "apply-mode-values"(message) {
+    const result = await applyModeValues({ baseIds: modeBaseIds, darkRoots: currentSelection().filter(isAllowedSelectionNode), modeName: message.modeName.trim() || "Dark", flatten: flattenSelection });
+    figma.ui.postMessage({ type: "mode-values-result", ...result });
+    postFeedback(result.error ? "warning" : "success", result.error ? t(result.error, currentLocale) : t("backend_mode_done", currentLocale, result));
+  },
+  "begin-application"() { beginJournal(); },
+  async "undo-application"() {
+    const result = await undoJournal();
+    figma.ui.postMessage({ type: "undo-result", ...result });
+    figma.ui.postMessage({ type: "journal-state", count: journalSize() });
+    postFeedback("success", t("backend_undo_done", currentLocale, result));
+  },
+  "resize-window"(message) {
+    const size = message.mode === "maximized" ? MAXIMIZED_UI_SIZE : DEFAULT_UI_SIZE;
+    figma.ui.resize(size.width, size.height);
+  },
+  async "generate-design-system"(message) {
+    postFeedback("info", t("backend_generating_design_system", currentLocale));
+    if (message.locale) currentLocale = message.locale;
+    await generateDesignSystem(message, { loadFont, postFeedback, requestId: () => activeRequestId });
+  },
+  "open-url"(message) {
+    if (typeof message.url === "string" && message.url.startsWith("https://")) figma.openExternal(message.url);
+  },
+};
+
+const handleMessage = async (message: PluginMessage) => {
   try {
-    if (message.type === "scan-selection") {
-      if (message.namingMode) setNamingMode(message.namingMode);
-      if (message.locale) currentLocale = message.locale;
-      if (scanScope === "page" && !message.confirmed) {
-        const layers = countLayers(currentSelection());
-        if (layers > PAGE_SCAN_WARN_NODES) {
-          // Nothing was scanned: keep the scope of the results the UI still shows.
-          scanScope = scannedScope;
-          figma.ui.postMessage({ type: "scan-large", layers, requestId: activeRequestId });
-          return;
-        }
-      }
-      postFeedback("info", t("backend_scanning", currentLocale));
-      postScanResult();
-      scannedScope = scanScope;
-      return;
-    }
-
-    if (message.type === "preview-variables") {
-      await previewVariables(message);
-      return;
-    }
-
-    if (message.type === "create-variables") {
-      postFeedback("info", t("backend_creating_variables", currentLocale));
-      await createVariables(message as CreatePayload);
-      return;
-    }
-
-    if (message.type === "create-text-styles") {
-      postFeedback("info", t("backend_creating_text_styles", currentLocale));
-      await createTextStyles(message);
-      return;
-    }
-
-    if (message.type === "create-color-styles") {
-      postFeedback("info", t("backend_creating_color_styles", currentLocale));
-      await createColorStyles(message);
-      return;
-    }
-
-    if (message.type === "create-effect-styles") {
-      postFeedback("info", t("backend_creating_effect_styles", currentLocale));
-      await createEffectStyles(message);
-      return;
-    }
-
-    if (message.type === "load-prefs") {
-      await loadStartupData();
-      return;
-    }
-
-    if (message.type === "save-prefs") {
-      autoScanSelection = message.prefs.autoScanSelection;
-      if (message.prefs.namingMode) setNamingMode(message.prefs.namingMode);
-      if (message.prefs.locale) currentLocale = message.prefs.locale;
-      await figma.clientStorage.setAsync("ui-prefs", message.prefs);
-      return;
-    }
-
-    if (message.type === "set-mode-base") {
-      modeBaseIds = currentSelection().filter(isAllowedSelectionNode).map(node => node.id);
-      figma.ui.postMessage({ type: "mode-base-set", count: modeBaseIds.length });
-      return;
-    }
-    if (message.type === "apply-mode-values") {
-      const result = await applyModeValues({ baseIds: modeBaseIds, darkRoots: currentSelection().filter(isAllowedSelectionNode), modeName: message.modeName.trim() || "Dark", flatten: flattenSelection });
-      figma.ui.postMessage({ type: "mode-values-result", ...result });
-      postFeedback(result.error ? "warning" : "success", result.error ? t(result.error, currentLocale) : t("backend_mode_done", currentLocale, result));
-      return;
-    }
-    if (message.type === "begin-application") { beginJournal(); return; }
-    if (message.type === "undo-application") {
-      const result = await undoJournal();
-      figma.ui.postMessage({ type: "undo-result", ...result });
-      figma.ui.postMessage({ type: "journal-state", count: journalSize() });
-      postFeedback("success", t("backend_undo_done", currentLocale, result));
-      return;
-    }
-
-    if (message.type === "resize-window") {
-      const size = message.mode === "maximized" ? MAXIMIZED_UI_SIZE : DEFAULT_UI_SIZE;
-      figma.ui.resize(size.width, size.height);
-      return;
-    }
-
-    if (message.type === "generate-design-system") {
-      postFeedback("info", t("backend_generating_design_system", currentLocale));
-      if ((message as GenerateDesignSystemPayload).locale) currentLocale = (message as GenerateDesignSystemPayload).locale!;
-      await generateDesignSystem(message as GenerateDesignSystemPayload, { loadFont, postFeedback, requestId: () => activeRequestId });
-      return;
-    }
-
-    if (message.type === "open-url") {
-      if (typeof message.url === "string" && message.url.startsWith("https://")) {
-        figma.openExternal(message.url);
-      }
-      return;
-    }
+    // Own properties only: a crafted `type` such as "toString" must not reach Object.prototype.
+    if (!Object.prototype.hasOwnProperty.call(handlers, message.type)) return;
+    await (handlers[message.type] as (m: PluginMessage) => void | Promise<void>)(message);
   } catch (error) {
     const messageText = formatPlanError(error, currentLocale);
     figma.notify(messageText);
