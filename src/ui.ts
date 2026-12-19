@@ -745,6 +745,7 @@ actionTargetEls.forEach((input) => {
 initAbout(sendPluginMessage);
 
 hooks.scheduleImpactPreview = scheduleImpactPreview;
+hooks.render = render;
 hooks.syncCreateActions = syncCreateActions;
 hooks.updateReviewCount = updateReviewCount;
 

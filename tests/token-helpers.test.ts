@@ -5,6 +5,7 @@ import { reconcileReview, matchesSearch } from "../src/review";
 import { buildVariablePlan, resolveAliasValue } from "../src/variable-plan";
 import { CLEANUP_PRESETS, detectPreset } from "../src/presets";
 import { auditToCsv, auditToMarkdown, buildAuditLines, buildAuditReport, consistencyScore } from "../src/audit";
+import { renameForCategory, roleOf, withRole } from "../src/color-role";
 import { applyNewVariableMeta, scopesFor, webCodeSyntax } from "../src/variable-meta";
 import { colorPrimitiveName, colorScaleName, primitiveName, suggestedName, semanticContext, disambiguateTokenNames } from "../src/naming";
 
@@ -578,4 +579,22 @@ test("scale style does not reuse a primitive name that holds another value", () 
   const plan = buildVariablePlan([entry], { namingMode: "semantic", primitiveStyle: "scale" }, [], [{ id: "r1", name: clean, type: "COLOR", value: blue }]);
   assert.notEqual(plan[0].rootName, clean);
   assert.match(plan[0].rootName!, /-[0-9a-f]{6}/);
+});
+
+test("color role changes the category, keeps a tone and renames only generated names", () => {
+  assert.equal(roleOf("action/button/danger"), "action");
+  assert.equal(roleOf("something-else"), "background");
+  assert.equal(withRole("background/danger", "text"), "text/danger");
+  assert.equal(withRole("action/button", "border"), "border");
+  assert.equal(withRole("text", "text"), "text");
+  assert.equal(renameForCategory("semantic/color/background/default", "background", "text"), "semantic/color/text/default");
+  assert.equal(renameForCategory("brand/my-own-name", "background", "text"), "brand/my-own-name");
+  const kept = reconcileReview(
+    [{ name: "semantic/color/background/default", value: 1, category: "background" }],
+    [{ name: "semantic/color/text/default", suggestedName: "semantic/color/background/default", include: false, value: 1, roleEdited: true, category: "text" }],
+    item => item.name.split("/").pop()!,
+  );
+  assert.equal(kept[0].category, "text");
+  assert.equal(kept[0].name, "semantic/color/text/default");
+  assert.equal(kept[0].include, false);
 });

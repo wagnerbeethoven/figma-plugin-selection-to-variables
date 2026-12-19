@@ -25,6 +25,7 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Consistency report shows a 0-100 score and can be copied as Markdown or downloaded as CSV.
 - New variables get scopes that match their use (text fill, frame fill, stroke, gap, corner radius, font size, and so on), a web code syntax such as `var(--semantic-color-text-primary)`, and new primitives are hidden from publishing. Variables that already exist are never changed.
 - "Primitive color names" option (By value, By scale). By scale names primitives `primitive/color/blue/300`; the hex stays in the name only when two different colors fall on the same step or the name already holds another value.
+- Color cards in the review step have a "role" select (Text, Background, Surface, Border, Icon, Action). Changing it updates the category, renames a generated semantic name, changes the scopes of the new variable, and survives rescans.
 - The second mode now aliases a primitive when the base value is an alias, reusing the primitive when the value is unchanged and creating a hidden one otherwise.
 - "Scan whole page" button next to "Scan selection". The scope stays until the next scan; following the selection (auto-refresh) switches back to the selection.
 - Presets in Advanced (Conservative, Cleanup, Aggressive) set tolerance, scale snap, bind-to-existing and grid together; the selector shows "Custom" when options are changed by hand.

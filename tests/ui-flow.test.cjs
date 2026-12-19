@@ -344,3 +344,18 @@ test('creation summaries render one card per target and skip figures the step di
   assert.equal(cards[1].querySelectorAll('dd').length,4);
   assert.doesNotMatch(get('operationResults').textContent||'', /\{linked\}/);
 });
+
+test('changing the role of a color recategorizes it, renames the generated name and survives a rescan',()=>{
+  const ui=fixture(),get=id=>ui.document.getElementById(id);
+  const color={id:'c1',name:'semantic/color/background/default',primitiveName:'primitive/color/gray/100-f3f4f6',bindings:[{nodeId:'n1',field:'fills',paintIndex:0}],group:'colors',category:'background',value:{r:0.95,g:0.96,b:0.96,a:1},type:'COLOR',sources:['Title'],description:'',occurrences:1};
+  ui.receive({type:'scan-result',items:[color],textStyles:[],colorStyles:[],effectStyles:[],selectionCount:1,repeatedCount:0});
+  get('colorsItems').querySelectorAll('.group-header')[1].fire('click');
+  const roleSelect=()=>get('colorsItems').querySelectorAll('select')[0];
+  assert.ok(roleSelect(),'color cards offer a role select');
+  assert.equal(roleSelect().value,'background');
+  roleSelect().value='text';roleSelect().fire('change');
+  assert.equal(roleSelect().value,'text');
+  assert.match(get('colorsItems').querySelector('.item-name-input').value,/^semantic\/color\/text\//);
+  ui.receive({type:'scan-result',items:[color],textStyles:[],colorStyles:[],effectStyles:[],selectionCount:1,repeatedCount:0});
+  assert.equal(roleSelect().value,'text','the role chosen by the user survives a rescan');
+});

@@ -5,6 +5,8 @@ import type { SnapMode } from "./shared";
 /** Shared UI types, DOM references and review state. */
 export type UiItem = {
   suggestedName?: string;
+  /** Set when the user changed the role of a color; the choice then survives rescans. */
+  roleEdited?: boolean;
   changed?: boolean;
   primitiveName: string;
   bindings: TokenBinding[];

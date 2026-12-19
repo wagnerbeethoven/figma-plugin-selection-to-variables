@@ -3,11 +3,13 @@ import { escapeHtml, formatTextStyleValue, rgbaLabel, summarizeEffects } from ".
 import { computeAliasPreview } from "./ui-options";
 import { reviewGroupPath } from "./review";
 import { round } from "./shared";
+import { COLOR_ROLES, renameForCategory, roleOf, withRole, type ColorRole } from "./color-role";
 import { t } from "./i18n";
 
 /** Callbacks into the main UI module, set once at startup (avoids a circular import). */
 export const hooks = {
   scheduleImpactPreview: () => {},
+  render: () => {},
   syncCreateActions: () => {},
   updateReviewCount: () => {},
 };
@@ -181,11 +183,35 @@ export function buildItemCard(item: UiItem) {
     <div class="item-meta">
       <span class="badge ${badgeClass}">${groupLabel}</span>
       ${item.changed ? `<span class="badge">${escapeHtml(t("value_changed", loc))}</span>` : ""}
-      <span class="badge">${escapeHtml(item.category)}</span>
+      ${item.type === "COLOR" ? "" : `<span class="badge">${escapeHtml(item.category)}</span>`}
       ${aliasBadge}
       <span style="font-size:12px;color:var(--figma-color-text-secondary);">${escapeHtml(sourceSummary)}</span>
     </div>
   `;
+
+  if (item.type === "COLOR") {
+    const role = document.createElement("select");
+    role.className = "item-role-select";
+    role.setAttribute("aria-label", `${t("aria_color_role", loc)}: ${item.name}`);
+    for (const value of COLOR_ROLES) {
+      const option = document.createElement("option"); option.value = value; option.textContent = t("role_" + value, loc);
+      role.append(option);
+    }
+    role.value = roleOf(item.category);
+    role.addEventListener("change", () => {
+      const category = withRole(item.category, role.value as ColorRole);
+      item.name = renameForCategory(item.name, item.category, category);
+      item.category = category;
+      item.roleEdited = true;
+      // The card moves to another group; open it so the change stays visible.
+      const parts = item.name.split("/");
+      for (let depth = 3; depth < parts.length; depth++) { const path = parts.slice(0, depth).join("/"); expandedGroups.add(path); collapsedGroups.delete(path); }
+      hooks.render();
+      hooks.scheduleImpactPreview();
+    });
+    const meta = wrapper.querySelector(".item-meta") as HTMLElement;
+    meta.insertBefore(role, meta.firstChild);
+  }
 
   const mainEl = wrapper.querySelector(".item-main") as HTMLDivElement;
   mainEl.insertBefore(nameInput, mainEl.firstChild);
