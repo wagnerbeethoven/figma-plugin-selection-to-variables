@@ -916,8 +916,8 @@
 
       /* Help text belongs to the control above it; sections stay further apart. */
       .toggle + .summary-text, .field + .summary-text { margin-top: -10px; }
-      /* Help text: smaller, lighter and quieter than the labels it explains. */
-      .toggle + .summary-text, .field > .summary-text { font-size: 11px; font-weight: 400; line-height: 1.5; color: var(--figma-color-text-tertiary, var(--figma-color-text-secondary)); }
+      /* Help text: smaller and lighter in weight than the labels it explains. Keeps the secondary color: the tertiary token is below WCAG AA contrast for 11px text. */
+      .toggle + .summary-text, .field > .summary-text { font-size: 11px; font-weight: 400; line-height: 1.5; color: var(--figma-color-text-secondary); }
       .toggle + .summary-text { padding-inline-start: 24px; }
       /* Disclosure body sits inside the card with the same side padding as the summary. */
       details.disclosure > :not(summary) { margin-inline: 12px; }
