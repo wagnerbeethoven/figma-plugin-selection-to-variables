@@ -75,10 +75,33 @@ export function suggestedName(mode: NamingMode, type: string, category: string, 
   return `semantic/content/${context.component}/${slugify(trail[trail.length - 1]).slice(0, 32) || "text"}`;
 }
 
-/** Stable across traversal order, frequency changes and UI language. */
-export function disambiguateTokenNames<T extends { name: string; id: string }>(items: T[]): T[] {
-  const counts = new Map<string, number>();
-  for (const item of items) counts.set(item.name, (counts.get(item.name) ?? 0) + 1);
-  for (const item of items) if (counts.get(item.name)! > 1) item.name += `-${stableSuffix(item.id)}`;
+type Nameable = { name: string; id: string; type?: string; value?: unknown };
+
+/** What tells two tokens with the same generated name apart: the hex of a color, the number of a size. Strings fall back to a hash. */
+function valueSuffix(item: Nameable): string | undefined {
+  const value = item.value as { r?: unknown; g?: unknown; b?: unknown; a?: unknown } | number | undefined;
+  if (item.type === "FLOAT" && typeof value === "number" && Number.isFinite(value)) return normalizeNumber(round(value));
+  if (item.type === "COLOR" && value && typeof value === "object" && [value.r, value.g, value.b].every(v => typeof v === "number")) {
+    const hex = [value.r, value.g, value.b].map(v => Math.round(Math.min(1, Math.max(0, v as number)) * 255).toString(16).padStart(2, "0")).join("");
+    return hex + (typeof value.a === "number" && value.a < 1 ? "-a" + Math.round(value.a * 100) : "");
+  }
+  return undefined;
+}
+
+/**
+ * Tokens that share a generated name get a readable suffix (`default-9ebcb0`, `padding-16`); strings get a hash.
+ * Tokens still tied after that are numbered by id, so the result never depends on traversal order, frequency or UI language.
+ */
+export function disambiguateTokenNames<T extends Nameable>(items: T[]): T[] {
+  const count = (list: T[]) => list.reduce((map, item) => map.set(item.name, (map.get(item.name) ?? 0) + 1), new Map<string, number>());
+  const first = count(items);
+  for (const item of items) if (first.get(item.name)! > 1) item.name += `-${valueSuffix(item) ?? stableSuffix(item.id)}`;
+  const second = count(items), seen = new Map<string, number>();
+  for (const item of [...items].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))) {
+    if (second.get(item.name)! <= 1) continue;
+    const base = item.name, index = (seen.get(base) ?? 0) + 1;
+    seen.set(base, index);
+    if (index > 1) item.name = `${base}-${index}`;
+  }
   return items;
 }

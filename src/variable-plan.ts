@@ -52,13 +52,13 @@ function findExistingMatch(item: PlannedItem, value: unknown, library: VariableS
 }
 
 /**
- * Compares semantic names by role and path: a trailing disambiguation suffix ("-2", "-k3j9x") and a trailing "default" state are ignored.
- * Real words are never stripped, because a generated suffix always contains a digit.
+ * Compares semantic names by role and path: a trailing disambiguation suffix ("-16", "-9ebcb0", "-2", or an older "-k3j9x" hash)
+ * and a trailing "default" state are ignored. Words are only stripped when they look like a number, a hex color or a hash with a digit.
  */
 export function roleKey(name: string): string {
   const parts = name.toLowerCase().split("/");
   let last = parts.pop() ?? "";
-  last = last.replace(/-(?:\d+|(?=[a-z]*\d)[a-z0-9]{3,7})$/, "");
+  last = last.replace(/-(?:\d+(?:-\d+)*|[0-9a-f]{6}(?:-a\d+)?|(?=[a-z]*\d)[a-z0-9]{3,7})$/, "");
   if (last !== "default" || !parts.length) parts.push(last);
   return parts.join("/");
 }

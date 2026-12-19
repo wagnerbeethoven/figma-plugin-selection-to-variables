@@ -771,3 +771,29 @@ test("variables created with the earlier hashed name are reused instead of dupli
   const aliased = buildVariablePlan([{ ...item, name: "semantic/color/text/default", primitiveName: colorPrimitiveName(value) }], { namingMode: "semantic" }, [], [{ id: "r1", name: hashed, type: "COLOR", value }]);
   assert.equal(aliased[0].rootName, hashed, "an existing hashed primitive is the root");
 });
+
+test("colliding generated names get the hex or the number, not a hash", () => {
+  const color = (id: string, r: number, a = 1) => ({ id, name: "semantic/color/text/default", type: "COLOR" as const, value: { r, g: 0.5, b: 0.5, a } });
+  const colors = disambiguateTokenNames([color("a", 1), color("b", 0), color("c", 0, 0.5)]);
+  assert.deepEqual(colors.map(i => i.name), ["semantic/color/text/default-ff8080", "semantic/color/text/default-008080", "semantic/color/text/default-008080-a50"]);
+  const size = (id: string, value: number) => ({ id, name: "semantic/spacing/card/padding", type: "FLOAT" as const, value });
+  assert.deepEqual(disambiguateTokenNames([size("a", 16), size("b", 12.5)]).map(i => i.name), ["semantic/spacing/card/padding-16", "semantic/spacing/card/padding-12-5"]);
+  const text = disambiguateTokenNames([{ id: "x", name: "semantic/content/card/text", type: "STRING" as const, value: "Hola" }, { id: "y", name: "semantic/content/card/text", type: "STRING" as const, value: "Adios" }]);
+  assert.match(text[0].name, /^semantic\/content\/card\/text-[a-z0-9]+$/, "strings keep a hash");
+  assert.notEqual(text[0].name, text[1].name);
+  const tied = disambiguateTokenNames([size("z", 16), size("y", 16), size("x", 8)]);
+  assert.equal(new Set(tied.map(i => i.name)).size, 3, "equal values are numbered");
+  assert.equal(tied.find(i => i.id === "y")!.name, "semantic/spacing/card/padding-16");
+  assert.equal(tied.find(i => i.id === "z")!.name, "semantic/spacing/card/padding-16-2");
+  const reversed = disambiguateTokenNames([size("x", 8), size("y", 16), size("z", 16)]);
+  assert.equal(reversed.find(i => i.id === "z")!.name, "semantic/spacing/card/padding-16-2", "the order of the input does not matter");
+});
+
+test("role keys also ignore value suffixes", () => {
+  assert.equal(roleKey("semantic/color/text/default-9ebcb0"), "semantic/color/text");
+  assert.equal(roleKey("semantic/color/text/default-9ebcb0-a50"), "semantic/color/text");
+  assert.equal(roleKey("semantic/color/text/default-abcdef"), "semantic/color/text");
+  assert.equal(roleKey("semantic/spacing/card/padding-16"), "semantic/spacing/card/padding");
+  assert.equal(roleKey("semantic/spacing/card/padding-12-5"), "semantic/spacing/card/padding");
+  assert.equal(roleKey("semantic/color/action/button-primary"), "semantic/color/action/button-primary");
+});
