@@ -37,223 +37,106 @@ import {
 declare const PLUGIN_VERSION: string;
 declare const PLUGIN_BUILD_DATE: string;
 
-type UiItem = {
-  suggestedName?: string;
-  changed?: boolean;
-  primitiveName: string;
-  bindings: TokenBinding[];
-  id: string;
-  include: boolean;
-  group: "colors" | "texts" | "sizes";
-  category: string;
-  name: string;
-  type: "COLOR" | "STRING" | "FLOAT";
-  value: { r: number; g: number; b: number; a: number } | string | number;
-  description: string;
-  occurrences: number;
-  sources: string[];
-};
+import {
+  aboutBuildDateEl,
+  aboutButtonEl,
+  aboutCloseButtonEl,
+  aboutDialogEl,
+  aboutVersionEl,
+  actionTargetEls,
+  advancedOptionsEl,
+  auditCopyButtonEl,
+  auditCsvButtonEl,
+  autoScanSelectionEl,
+  backButtonEl,
+  cleanupPresetEl,
+  collapsedGroups,
+  collectionSelectEl,
+  colorAliasEnabledEl,
+  colorToleranceEl,
+  colorsItemsEl,
+  colorsStylesEl,
+  createApplyButtonEl,
+  createButtonEl,
+  creationEmptyEl,
+  designGuidePanelEl,
+  effectsStylesEl,
+  expandedGroups,
+  exportButtonEl,
+  exportFormatEl,
+  generateButtonEl,
+  gridBaseUnitFieldEl,
+  gridBaseUnitSelectEl,
+  gridConfigRowEl,
+  gridCustomStepsEl,
+  gridEnabledEl,
+  gridSnapModeSelectEl,
+  groupCheckboxItems,
+  guideResultEl,
+  guideSections,
+  guideStatusEl,
+  itemCheckboxDrafts,
+  localeSelectEl,
+  matchExistingEl,
+  modeSelectEl,
+  namingHelpEl,
+  namingModeEl,
+  newCollectionNameEl,
+  newModeNameEl,
+  nextButtonEl,
+  previewEl,
+  repeatedOnlyEl,
+  resultEl,
+  reviewCountEl,
+  scaleSnapEl,
+  scanButtonEl,
+  scanPageButtonEl,
+  searchEl,
+  selectAllVisibleEl,
+  selectNoneVisibleEl,
+  sizesItemsEl,
+  state,
+  statusDotEl,
+  statusTextEl,
+  step1IndicatorEl,
+  step2IndicatorEl,
+  step3IndicatorEl,
+  step4IndicatorEl,
+  stepPanel1El,
+  stepPanel2El,
+  stepPanel3El,
+  stepPanel4El,
+  summaryEl,
+  tabButtonEls,
+  tabColorsEl,
+  tabEffectsEl,
+  tabPanelEls,
+  tabSizesEl,
+  tabTypographyEl,
+  toastEl,
+  typographyDiagnosticsEl,
+  typographyItemsEl,
+  typographyStylesEl,
+  whatsNewListEl,
+  whatsNewSummaryEl,
+  windowToggleButtonEl,
+  type ActionTarget,
+  type ActiveTab,
+  type ToastLevel,
+  type UiCollectionOption,
+  type UiColorStyle,
+  type UiEffectStyle,
+  type UiItem,
+  type UiPrefs,
+  type UiTextStyle,
+  type UiTextStyleDiagnostics,
+} from "./ui-context";
 
-type UiTextStyle = {
-  suggestedName?: string;
-  key: string;
-  name: string;
-  occurrences: number;
-  include: boolean;
-  signature: {
-    fontName: { family: string; style: string };
-    fontSize: number;
-    lineHeight: { unit: string; value?: number };
-    letterSpacing: { unit: string; value: number };
-    paragraphSpacing: number;
-    textCase: string;
-    textDecoration: string;
-  };
-};
-
-type UiColorStyle = {
-  suggestedName?: string;
-  key: string;
-  name: string;
-  category: string;
-  value: { r: number; g: number; b: number; a: number };
-  occurrences: number;
-  include: boolean;
-};
-
-type UiEffectStyle = {
-  suggestedName?: string;
-  key: string;
-  name: string;
-  category: string;
-  effects: Array<Record<string, unknown>>;
-  occurrences: number;
-  include: boolean;
-};
-
-type UiPrefs = {
-  namingMode?: NamingMode;
-  collectionName: string;
-  modeName: string;
-  repeatedOnly: boolean;
-  autoScanSelection: boolean;
-  locale: Locale;
-  gridEnabled?: boolean;
-  gridSnapMode?: SnapMode;
-  gridBaseUnit?: string; // raw <select> value: "4" | "8" | "10" | "__custom__"
-  gridCustomSteps?: string;
-  colorAliasEnabled?: boolean;
-  colorTolerance?: string;
-  scaleSnap?: boolean;
-  matchExisting?: boolean;
-};
-
-type UiCollectionOption = {
-  name: string;
-  modes: string[];
-};
-
-type ToastLevel = "info" | "success" | "warning" | "error";
-type ActionTarget = "variables" | "text-styles" | "color-styles" | "effect-styles";
-type ActiveTab = "colors" | "typography" | "sizes" | "effects";
-type UiTextStyleDiagnostics = {
-  textNodesFound: number;
-  styledSegmentsRead: number;
-  styleCandidatesGenerated: number;
-};
-
-// ── DOM refs ──────────────────────────────────────────────────────────────────
 let previewRequestId = 0;
 let previewValid = false;
 let previewEntryCount: number | undefined;
 let previewTimer: number | undefined;
 let previewRecoveryTimer: number | undefined;
-const searchEl = document.getElementById("reviewSearch") as HTMLInputElement;
-const previewEl = document.getElementById("creationPreview") as HTMLDivElement;
-const resultEl = document.getElementById("operationResults") as HTMLDivElement;
-const creationEmptyEl = document.getElementById("creationEmpty") as HTMLParagraphElement;
-const collapsedGroups = new Set<string>();
-const expandedGroups = new Set<string>();
-const groupCheckboxItems = new WeakMap<HTMLInputElement, readonly UiItem[]>();
-const itemCheckboxDrafts = new WeakMap<HTMLInputElement, UiItem>();
-const guideSections = new Set(["colors", "typography", "spacing", "radius", "effects"]);
-const guideStatusEl = document.getElementById("guideStatus") as HTMLDivElement;
-const guideResultEl = document.getElementById("guideResult") as HTMLDivElement;
-const colorsItemsEl = document.getElementById("colorsItems") as HTMLDivElement;
-const colorsStylesEl = document.getElementById("colorsStyles") as HTMLDivElement;
-const typographyItemsEl = document.getElementById("typographyItems") as HTMLDivElement;
-const typographyStylesEl = document.getElementById("typographyStyles") as HTMLDivElement;
-const typographyDiagnosticsEl = document.getElementById("typographyDiagnostics") as HTMLDivElement;
-const sizesItemsEl = document.getElementById("sizesItems") as HTMLDivElement;
-const effectsStylesEl = document.getElementById("effectsStyles") as HTMLDivElement;
-const designGuidePanelEl = document.getElementById("designGuidePanel") as HTMLDivElement;
-const summaryEl = document.getElementById("summary") as HTMLParagraphElement;
-const collectionSelectEl = document.getElementById("collectionSelect") as HTMLSelectElement;
-const newCollectionNameEl = document.getElementById("newCollectionName") as HTMLInputElement;
-const modeSelectEl = document.getElementById("modeSelect") as HTMLSelectElement;
-const newModeNameEl = document.getElementById("newModeName") as HTMLInputElement;
-const reviewCountEl = document.getElementById("reviewCount") as HTMLElement;
-const selectAllVisibleEl = document.getElementById("selectAllVisible") as HTMLButtonElement;
-const selectNoneVisibleEl = document.getElementById("selectNoneVisible") as HTMLButtonElement;
-const repeatedOnlyEl = document.getElementById("repeatedOnly") as HTMLInputElement;
-const autoScanSelectionEl = document.getElementById("autoScanSelection") as HTMLInputElement;
-const gridEnabledEl = document.getElementById("gridEnabled") as HTMLInputElement;
-const gridConfigRowEl = document.getElementById("gridConfigRow") as HTMLDivElement;
-const gridSnapModeSelectEl = document.getElementById("gridSnapModeSelect") as HTMLSelectElement;
-const gridBaseUnitFieldEl = document.getElementById("gridBaseUnitField") as HTMLDivElement;
-const gridBaseUnitSelectEl = document.getElementById("gridBaseUnitSelect") as HTMLSelectElement;
-const gridCustomStepsEl = document.getElementById("gridCustomSteps") as HTMLInputElement;
-const namingModeEl = document.getElementById("namingMode") as HTMLSelectElement;
-const namingHelpEl = document.getElementById("namingHelp") as HTMLParagraphElement;
-const colorAliasEnabledEl = document.getElementById("colorAliasEnabled") as HTMLInputElement;
-const matchExistingEl = document.getElementById("matchExistingEnabled") as HTMLInputElement;
-const scaleSnapEl = document.getElementById("scaleSnapEnabled") as HTMLInputElement;
-const colorToleranceEl = document.getElementById("colorTolerance") as HTMLSelectElement;
-const exportButtonEl = document.getElementById("exportButton") as HTMLButtonElement;
-const auditCopyButtonEl = document.getElementById("auditCopyButton") as HTMLButtonElement;
-const auditCsvButtonEl = document.getElementById("auditCsvButton") as HTMLButtonElement;
-const cleanupPresetEl = document.getElementById("cleanupPreset") as HTMLSelectElement;
-const advancedOptionsEl = document.getElementById("advancedOptions") as HTMLDetailsElement;
-const exportFormatEl = document.getElementById("exportFormat") as HTMLSelectElement;
-const scanButtonEl = document.getElementById("scanButton") as HTMLButtonElement;
-const scanPageButtonEl = document.getElementById("scanPageButton") as HTMLButtonElement;
-const createButtonEl = document.getElementById("createButton") as HTMLButtonElement;
-const createApplyButtonEl = document.getElementById("createApplyButton") as HTMLButtonElement;
-const windowToggleButtonEl = document.getElementById("windowToggleButton") as HTMLButtonElement;
-const localeSelectEl = document.getElementById("localeSelect") as HTMLSelectElement;
-const aboutButtonEl = document.getElementById("aboutButton") as HTMLButtonElement;
-const aboutDialogEl = document.getElementById("aboutDialog") as HTMLDialogElement;
-const aboutCloseButtonEl = document.getElementById("aboutCloseButton") as HTMLButtonElement;
-const aboutVersionEl = document.getElementById("aboutVersion") as HTMLSpanElement;
-const aboutBuildDateEl = document.getElementById("aboutBuildDate") as HTMLSpanElement;
-const whatsNewSummaryEl = document.getElementById("whatsNewSummary") as HTMLElement;
-const whatsNewListEl = document.getElementById("whatsNewList") as HTMLUListElement;
-const toastEl = document.getElementById("toast") as HTMLDivElement;
-const statusDotEl = document.getElementById("statusDot") as HTMLSpanElement;
-const statusTextEl = document.getElementById("statusText") as HTMLSpanElement;
-const actionTargetEls = Array.from(document.querySelectorAll('input[name="actionTarget"]')) as HTMLInputElement[];
-
-// Wizard
-const backButtonEl = document.getElementById("backButton") as HTMLButtonElement;
-const nextButtonEl = document.getElementById("nextButton") as HTMLButtonElement;
-const generateButtonEl = document.getElementById("generateButton") as HTMLButtonElement;
-const step1IndicatorEl = document.getElementById("step1Indicator") as HTMLDivElement;
-const step2IndicatorEl = document.getElementById("step2Indicator") as HTMLDivElement;
-const step3IndicatorEl = document.getElementById("step3Indicator") as HTMLDivElement;
-const step4IndicatorEl = document.getElementById("step4Indicator") as HTMLDivElement;
-const stepPanel1El = document.getElementById("stepPanel1") as HTMLDivElement;
-const stepPanel2El = document.getElementById("stepPanel2") as HTMLDivElement;
-const stepPanel3El = document.getElementById("stepPanel3") as HTMLDivElement;
-const stepPanel4El = document.getElementById("stepPanel4") as HTMLDivElement;
-const tabButtonEls = Array.from(document.querySelectorAll(".tab")) as HTMLButtonElement[];
-const tabPanelEls = Array.from(document.querySelectorAll(".tab-panel")) as HTMLDivElement[];
-const tabColorsEl = document.getElementById("tabColors") as HTMLButtonElement;
-const tabTypographyEl = document.getElementById("tabTypography") as HTMLButtonElement;
-const tabSizesEl = document.getElementById("tabSizes") as HTMLButtonElement;
-const tabEffectsEl = document.getElementById("tabEffects") as HTMLButtonElement;
-
-// ── State ─────────────────────────────────────────────────────────────────────
-const state: {
-  items: UiItem[];
-  colorStyles: UiColorStyle[];
-  effectStyles: UiEffectStyle[];
-  textStyles: UiTextStyle[];
-  textStyleDiagnostics: UiTextStyleDiagnostics;
-  selectionCount: number;
-  repeatedCount: number;
-  collections: UiCollectionOption[];
-  selectedNodeTypes: string[];
-  acceptedNodeTypes: string[];
-  busy: boolean;
-  toastTimer: number | null;
-  forcedShowAll: boolean;
-  isMaximized: boolean;
-  currentStep: 1 | 2 | 3 | 4;
-  activeTab: ActiveTab;
-  locale: Locale;
-} = {
-  items: [],
-  colorStyles: [],
-  effectStyles: [],
-  textStyles: [],
-  textStyleDiagnostics: {
-    textNodesFound: 0,
-    styledSegmentsRead: 0,
-    styleCandidatesGenerated: 0
-  },
-  selectionCount: 0,
-  repeatedCount: 0,
-  collections: [],
-  selectedNodeTypes: [],
-  acceptedNodeTypes: [],
-  busy: false,
-  toastTimer: null,
-  forcedShowAll: false,
-  isMaximized: false,
-  currentStep: 1,
-  activeTab: "colors" as ActiveTab,
-  locale: "en"
-};
 
 // ── i18n ──────────────────────────────────────────────────────────────────────
 function detectLocale(): Locale {
