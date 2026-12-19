@@ -166,11 +166,12 @@ Watch mode:
 npm run watch
 ```
 
-Run tests and type-checking:
+Run the checks (`npm run check` runs all three):
 
 ```powershell
 npm test
-npx tsc --noEmit
+npm run typecheck
+npm run lint
 ```
 
 ## Project Structure
@@ -205,8 +206,7 @@ npx tsc --noEmit
 
 Before publishing or sharing a release:
 
-- Run `npm test`
-- Run `npx tsc --noEmit`
+- Run `npm run check`
 - Run `npm run build`
 - Confirm `manifest.json` points to the correct build files
 - Reload the plugin in Figma and validate:

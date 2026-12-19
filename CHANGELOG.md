@@ -7,6 +7,10 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [1.4.0] — 2026-12-19
 
+### Internal
+
+- Added ESLint (`npm run lint`), `npm run typecheck` and `npm run check`; removed the dead code the linter found.
+
 ### Fixed
 
 - Primitive color names no longer carry a hash on almost every color. The scan keeps colors at 3 decimals, and the old rule compared them with the unrounded 8-bit value, so `#F2F8F5` became `white-f2f8f5-3uatjp`. Now only colors outside 8-bit keep a hash. Variables created under the old rule are still found and reused.
@@ -33,6 +37,7 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - WCAG contrast in the consistency report: each text is judged against the opaque color behind it (a lower sibling that covers it, else the nearest ancestor fill), with large-text thresholds. The report lists failing pairs and the worst three, counts texts it could not judge (translucent, gradient or image behind), exports them to Markdown and CSV, and failing pairs lower the score.
 - JSON and DTCG exports include each token's scopes, web code syntax and whether it is a hidden primitive (DTCG: flat `com.figma.scopes`, `com.figma.codeSyntax` and `com.figma.hiddenFromPublishing` keys under `$extensions`, as Figma's own export writes them; STROKE_COLOR is written STROKE). CSS and Tailwind are unchanged. The code syntax uses the same naming as the exported CSS variables.
 - Semantic names for font sizes, line heights and radii no longer repeat the purpose word (`semantic/radius/button/primary` instead of `semantic/radius/button/radius/primary`). Names already created with the old form are not matched to the new ones.
+- When the naming style changes between scans, names edited by hand keep their path and only the leading `primitive/` or `semantic/` follows the new style. Generated names are regenerated.
 - New variables get a description with where they were seen (up to three source layers and the number of uses); new primitives say they are shared values. Existing variables keep their descriptions.
 - Semantic names that collide are told apart by the value, not a hash: `default-9ebcb0` for colors, `padding-16` for sizes. Ties are numbered by id (`-2`), so the result never depends on scan order. Strings keep a hash. Role matching ignores these suffixes, so a re-scan still updates variables created with an older suffix when the match is unambiguous.
 - In semantic naming, text content (strings) starts unchecked in the review, with a hint in the Typography tab. A choice made by the user survives rescans.

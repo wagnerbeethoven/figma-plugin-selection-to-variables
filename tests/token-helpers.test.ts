@@ -8,7 +8,7 @@ import { auditToCsv, auditToMarkdown, buildAuditLines, buildAuditReport, consist
 import { blend, contrastRatio, isLargeText, summarizeContrast, toHex } from "../src/contrast";
 import { renameForCategory, roleFromShape, roleOf, suggestRole, withRole } from "../src/color-role";
 import { applyNewVariableMeta, scopesFor, scopesForItem, webCodeSyntax } from "../src/variable-meta";
-import { colorPrimitiveName, colorScaleName, primitiveName, suggestedName, semanticContext, disambiguateTokenNames } from "../src/naming";
+import { migrateNamePrefix, colorPrimitiveName, colorScaleName, primitiveName, suggestedName, semanticContext, disambiguateTokenNames } from "../src/naming";
 
 import {
   type VariableKind,
@@ -805,4 +805,15 @@ test("a description is set on a new variable and capped", () => {
   const none: any = { name: "y" };
   applyNewVariableMeta(none, { type: "FLOAT", category: "layout/gap" });
   assert.equal(none.description, undefined);
+});
+
+test("hand-edited names follow the naming style, generated names are regenerated", () => {
+  assert.equal(migrateNamePrefix("semantic/color/brand/default", "primitive"), "primitive/color/brand/default");
+  assert.equal(migrateNamePrefix("primitive/color/brand", "semantic"), "semantic/color/brand");
+  assert.equal(migrateNamePrefix("brand/color", "semantic"), "brand/color", "names outside both styles are kept");
+  const prev = [{ name: "semantic/color/brand/default", suggestedName: "semantic/color/text/default", value: 1, include: true }, { name: "semantic/size/a", suggestedName: "semantic/size/a", value: 2, include: true }];
+  const incoming = [{ name: "primitive/color/gray/900", value: 1 }, { name: "primitive/size/16", value: 2 }];
+  const keys = ["k1", "k2"]; let i = 0;
+  const out = reconcileReview(incoming, prev.map((p, n) => ({ ...p, key: keys[n] })) as any, () => keys[i++ % 2], undefined, name => migrateNamePrefix(name, "primitive"));
+  assert.deepEqual(out.map(o => o.name), ["primitive/color/brand/default", "primitive/size/16"]);
 });

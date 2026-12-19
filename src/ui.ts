@@ -2,7 +2,7 @@ import { reconcileReview, matchesSearch } from "./review";
 import { buildVariablePlan } from "./variable-plan";
 import { formatPlanError } from "./plan-errors";
 import { guideText } from "./guide-i18n";
-import { numericPurpose, primitiveName, type NamingMode } from "./naming";
+import { migrateNamePrefix, numericPurpose, type NamingMode } from "./naming";
 
 function finishScan(requestId = requests.activeScan) {
   if (requestId === undefined || requestId !== requests.activeScan) return;
@@ -26,8 +26,6 @@ import { buildColorStyleCard, buildEffectStyleCard, buildTextStyleCard, groupIte
 import { computeAliasPreview, getColorTolerance, getGridConfig, getPlanOptions, snappedValue } from "./ui-options";
 import { clusterColors, type ColorValue, type SnapMode } from "./shared";
 
-declare const PLUGIN_VERSION: string;
-declare const PLUGIN_BUILD_DATE: string;
 
 import { primitiveStyleEl, preview, requests, review, actionTargetEls, advancedOptionsEl, autoScanSelectionEl, backButtonEl, collectionSelectEl, colorAliasEnabledEl, colorToleranceEl, colorsItemsEl, colorsStylesEl, createApplyButtonEl, createButtonEl, creationEmptyEl, designGuidePanelEl, effectsStylesEl, exportButtonEl, exportFormatEl, generateButtonEl, gridBaseUnitFieldEl, gridBaseUnitSelectEl, gridConfigRowEl, gridCustomStepsEl, gridEnabledEl, gridSnapModeSelectEl, guideResultEl, guideSections, guideStatusEl, localeSelectEl, matchExistingEl, modeSelectEl, namingHelpEl, namingModeEl, newCollectionNameEl, newModeNameEl, nextButtonEl, previewEl, repeatedOnlyEl, resultEl, reviewCountEl, scaleSnapEl, scanButtonEl, scanPageButtonEl, searchEl, selectAllVisibleEl, selectNoneVisibleEl, sizesItemsEl, state, statusDotEl, statusTextEl, step1IndicatorEl, step2IndicatorEl, step3IndicatorEl, step4IndicatorEl, stepPanel1El, stepPanel2El, stepPanel3El, stepPanel4El, summaryEl, tabButtonEls, tabColorsEl, tabEffectsEl, tabPanelEls, tabSizesEl, tabTypographyEl, toastEl, typographyDiagnosticsEl, typographyItemsEl, typographyStylesEl, windowToggleButtonEl, type ActionTarget, type ActiveTab, type ToastLevel, type UiColorStyle, type UiEffectStyle, type UiItem, type UiPrefs, type UiTextStyle } from "./ui-context";
 
@@ -571,7 +569,10 @@ const messageHandlers: Record<string, (message: any) => void> = {
     const reviewKey = (item: UiItem) => item.bindings?.map(binding => [binding.nodeId, binding.field, binding.paintIndex ?? ""].join(":")).sort().join("|") || item.id;
     // In semantic naming, text content starts unchecked: hundreds of interface strings are rarely useful as tokens.
     const semanticNaming = namingModeEl.value === "semantic";
-    state.items = reconcileReview(message.items as UiItem[], state.items, reviewKey, item => !(semanticNaming && item.type === "STRING"));
+    const modeChanged = lastScannedNaming !== undefined && lastScannedNaming !== namingModeEl.value;
+    state.items = reconcileReview(message.items as UiItem[], state.items, reviewKey, item => !(semanticNaming && item.type === "STRING"),
+      modeChanged ? name => migrateNamePrefix(name, namingModeEl.value as NamingMode) : undefined);
+    lastScannedNaming = namingModeEl.value;
     state.colorStyles = reconcileReview(Array.isArray(message.colorStyles) ? message.colorStyles : [], state.colorStyles, (item: UiColorStyle) => item.key);
     state.effectStyles = reconcileReview(Array.isArray(message.effectStyles) ? message.effectStyles : [], state.effectStyles, (item: UiEffectStyle) => item.key);
     state.textStyles = reconcileReview(Array.isArray(message.textStyles) ? message.textStyles : [], state.textStyles, (item: UiTextStyle) => item.key);
@@ -636,7 +637,7 @@ const messageHandlers: Record<string, (message: any) => void> = {
     renderCollectionOptions();
     return;
   },
-  "backend-ready"(message) {
+  "backend-ready"() {
     showToast("info", t("toast_plugin_ready", state.locale));
     return;
   },
@@ -720,6 +721,8 @@ function syncNamingOptions() {
   colorAliasEnabledEl.disabled = semantic;
   namingHelpEl.textContent = t(semantic ? "naming_semantic_help" : "naming_primitive_help", state.locale);
 }
+/** Naming style of the scan whose results are on screen; a change between scans migrates hand-edited names. */
+let lastScannedNaming: string | undefined;
 namingModeEl.addEventListener("change", () => {
   syncNamingOptions(); persistPrefs();
   if (hasResults()) {

@@ -2,7 +2,6 @@ import { UiColorStyle, UiEffectStyle, UiItem, UiTextStyle, collapsedGroups, expa
 import { escapeHtml, formatTextStyleValue, rgbaLabel, summarizeEffects } from "./ui-format";
 import { computeAliasPreview } from "./ui-options";
 import { reviewGroupPath } from "./review";
-import { round } from "./shared";
 import { COLOR_ROLES, renameForCategory, roleOf, withRole, type ColorRole } from "./color-role";
 import { t } from "./i18n";
 

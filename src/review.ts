@@ -1,13 +1,16 @@
 export type ReviewDraft = { name: string; include: boolean; roleEdited?: boolean; category?: string; suggestedName?: string; changed?: boolean; value?: unknown };
 
-/** defaultInclude decides the checkbox of an item that was not in the previous scan; items seen before keep their choice. */
-export function reconcileReview<T extends { name: string; value?: unknown }>(incoming: T[], previous: Array<T & ReviewDraft>, key: (item: T) => string, defaultInclude: (item: T) => boolean = () => true): Array<T & ReviewDraft> {
+/**
+ * defaultInclude decides the checkbox of an item that was not in the previous scan; items seen before keep their choice.
+ * renameEdited adapts a name the user edited by hand, for example when the naming style changed between scans.
+ */
+export function reconcileReview<T extends { name: string; value?: unknown }>(incoming: T[], previous: Array<T & ReviewDraft>, key: (item: T) => string, defaultInclude: (item: T) => boolean = () => true, renameEdited: (name: string) => string = name => name): Array<T & ReviewDraft> {
   const drafts = new Map(previous.map(item => [key(item), item]));
   return incoming.map(item => {
     const old = drafts.get(key(item));
     const edited = old && old.name !== (old.suggestedName ?? old.name);
     const keepRole = Boolean(old?.roleEdited);
-    return { ...item, suggestedName: item.name, name: edited ? old.name : item.name, include: old?.include ?? defaultInclude(item),
+    return { ...item, suggestedName: item.name, name: edited ? renameEdited(old.name) : item.name, include: old?.include ?? defaultInclude(item),
       ...(keepRole ? { roleEdited: true, category: old!.category } : {}),
       changed: Boolean(old && JSON.stringify(old.value) !== JSON.stringify(item.value)) };
   });

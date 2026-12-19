@@ -75,6 +75,11 @@ export function suggestedName(mode: NamingMode, type: string, category: string, 
   return `semantic/content/${context.component}/${slugify(trail[trail.length - 1]).slice(0, 32) || "text"}`;
 }
 
+/** A name edited by hand keeps its path when the naming style changes; only the leading "primitive/" or "semantic/" follows the new style. */
+export function migrateNamePrefix(name: string, mode: NamingMode): string {
+  return name.replace(/^(primitive|semantic)\//, `${mode}/`);
+}
+
 type Nameable = { name: string; id: string; type?: string; value?: unknown };
 
 /** What tells two tokens with the same generated name apart: the hex of a color, the number of a size. Strings fall back to a hash. */

@@ -256,7 +256,6 @@ async function dsBuildTypography(payload: GenerateDesignSystemPayload): Promise<
     const NAME_W   = 360;
     const SIZE_W   = 100;
     const WEIGHT_W = 140;
-    const LH_W     = 80;
 
     const header = dsTableRow(true);
     dsAddCell(header, dsT(guideText("sample", currentLocale),     9, "Medium", DS_MUTED), SAMPLE_W, false);

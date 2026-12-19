@@ -7,9 +7,9 @@ import { flattenSelection, collectColorItems, collectTextItems, collectSizeItems
 import { generateDesignSystem, type GenerateDesignSystemPayload } from "./design-guide";
 import { PlanError, formatPlanError } from "./plan-errors";
 import { buildVariablePlan, resolveAliasValue, type VariableSnapshot } from "./variable-plan";
-import { primitiveName, disambiguateTokenNames, type NamingMode, type TokenBinding } from "./naming";
+import { disambiguateTokenNames, type NamingMode, type TokenBinding } from "./naming";
 import { selectReviewedCandidates } from "./operations";
-import { buildVariableLookupKey, type GridConfig, type VariableKind } from "./shared";
+import { type GridConfig, type VariableKind } from "./shared";
 import { type Locale, t } from "./i18n";
 import { applyTextStyleSignature, cloneEffects, collectColorStyleCandidatesFromNodes, collectEffectStyleCandidatesFromNodes, collectTextStyleCandidatesFromNodes, emptyTextStyleDiagnostics, isAllowedSelectionNode, serializeEffects, type ColorStyleCandidate, type EffectStyleCandidate, type TextStyleCandidate, type TextStyleDiagnostics } from "./style-candidates";
 import { hasEffectOffset, hasUniformCornerRadius, isRgbaValue, isSupportedVariableKind, numberKey, rgbaKey, solidPaintFromRgba, stringKey, type RgbaValue } from "./value-helpers";
@@ -97,26 +97,6 @@ type CollectionsLoadedPayload = {
     name: string;
     modes: string[];
   }>;
-};
-
-type TextStylesResultPayload = {
-  type: "text-styles-result";
-  textStyles: ScanPayload["textStyles"];
-  textStyleDiagnostics: {
-    textNodesFound: number;
-    styledSegmentsRead: number;
-    styleCandidatesGenerated: number;
-  };
-};
-
-type ColorStylesResultPayload = {
-  type: "color-styles-result";
-  colorStyles: ScanPayload["colorStyles"];
-};
-
-type EffectStylesResultPayload = {
-  type: "effect-styles-result";
-  effectStyles: ScanPayload["effectStyles"];
 };
 
 
@@ -539,7 +519,7 @@ async function prepareVariablePlan(payload: CreatePayload) {
       return { id: v.id, name: v.name, type: v.resolvedType as string, value, primitive: collectionById.get(v.variableCollectionId)?.name === "Primitives" };
     }).filter(v => v.value !== undefined);
     // Designer-made variables first, generated primitives last.
-    library = [...resolved.filter(v => !v.primitive), ...resolved.filter(v => v.primitive)].map(({ primitive, ...rest }) => rest);
+    library = [...resolved.filter(v => !v.primitive), ...resolved.filter(v => v.primitive)].map(({ primitive: _primitive, ...rest }) => rest);
   }
   const plan = buildVariablePlan(payload.items, payload, snapshot(target?.id, modeId), snapshot(primitives?.id, rootMode), library);
   return { plan, collectionName, modeName, allVars };
@@ -1269,19 +1249,3 @@ function serializeEffectStyles(candidates: EffectStyleCandidate[]) {
 
 
 
-async function getVariablesByCollection(collection: VariableCollection): Promise<Map<string, Variable>> {
-  const map = new Map<string, Variable>();
-  const variables = await figma.variables.getLocalVariablesAsync();
-
-  for (const variable of variables) {
-    if (variable.variableCollectionId !== collection.id) {
-      continue;
-    }
-    if (!isSupportedVariableKind(variable.resolvedType)) {
-      continue;
-    }
-    map.set(buildVariableLookupKey(variable.resolvedType, variable.name), variable);
-  }
-
-  return map;
-}
