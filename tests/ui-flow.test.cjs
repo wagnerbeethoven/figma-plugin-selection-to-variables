@@ -193,11 +193,11 @@ test('5000 preview entries build zero closed rows and at most 100 per page',()=>
   scanFixture(ui,[spacingItem('a')]);get('step3Indicator').fire('click');
   const request=ui.sent.at(-1);
   ui.receive({type:'creation-preview',requestId:request.requestId,entries:Array.from({length:5000},(_,i)=>({name:`primitive/spacing/${i}`,action:'create'}))});
-  const preview=get('creationPreview');assert.equal(preview.querySelectorAll('li').length,0);
+  const preview=get('creationPreview');assert.equal(preview.querySelectorAll('tr').length,0);
   const details=preview.querySelector('details');details.open=true;details.fire('toggle');
-  assert.equal(preview.querySelectorAll('li').length,100);
-  preview.querySelectorAll('button')[1].fire('click');assert.equal(preview.querySelectorAll('li').length,100);
-  assert.match(preview.querySelector('li').textContent,/spacing\/100$/);
+  assert.equal(preview.querySelectorAll('tr').length,101);
+  preview.querySelectorAll('button')[1].fire('click');assert.equal(preview.querySelectorAll('tr').length,101);
+  assert.match(preview.querySelectorAll('tr')[1].children[1].textContent,/spacing\/100$/);
 });
 
 test('rapid search schedules one update using the latest query',()=>{

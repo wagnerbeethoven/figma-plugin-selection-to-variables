@@ -104,7 +104,7 @@
       .paged-items { display: grid; gap: 8px; }
       .list-pagination { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding-block: 12px; font-size: 12px; }
       .list-pagination [role="status"] { font-variant-numeric: tabular-nums; color: var(--figma-color-text-secondary); }
-      #creationPreview details, .design-guide-panel details { padding-block: 8px; }
+      #creationPreview details.disclosure, .design-guide-panel details.disclosure { padding: 0; }
       #creationPreview summary, .design-guide-panel summary { cursor: pointer; font-weight: 500; color: var(--figma-color-text); padding-block: 4px; }
       #creationPreview ul, .design-guide-panel ul { padding-inline-start: 20px; margin-block: 12px; }
       #guideResult p, #operationResults p { margin-block: 8px; }
@@ -297,13 +297,14 @@
         opacity: 0.8;
       }
 
-      .whats-new {
+      .whats-new, details.disclosure {
         border: 1px solid var(--figma-color-border);
         border-radius: 6px;
         overflow: hidden;
+        padding: 0;
       }
 
-      .whats-new summary {
+      .whats-new summary, details.disclosure > summary {
         padding: 9px 12px;
         font-size: 12px;
         font-weight: 600;
@@ -318,20 +319,20 @@
         outline: none;
       }
 
-      .whats-new summary::-webkit-details-marker { display: none; }
+      .whats-new summary::-webkit-details-marker, details.disclosure > summary::-webkit-details-marker { display: none; }
 
-      .whats-new summary:focus {
+      .whats-new summary:focus, details.disclosure > summary:focus-visible {
         box-shadow: 0 0 0 2px var(--plugin-accent-subtle) inset;
       }
 
-      .whats-new summary::after {
+      .whats-new summary::after, details.disclosure > summary::after {
         content: "›";
         font-size: 14px;
         color: var(--figma-color-text-secondary);
         transition: transform 180ms;
       }
 
-      .whats-new[open] summary::after {
+      .whats-new[open] summary::after, details.disclosure[open] > summary::after {
         transform: rotate(90deg);
       }
 
@@ -886,6 +887,15 @@
       .segmented input:focus-visible { outline: 2px solid var(--plugin-accent, #0d99ff); outline-offset: 2px; }
       .segmented input:checked + span { font-weight: 500; }
 
+      .preview-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+      .preview-table th { text-align: start; font-weight: 500; color: var(--figma-color-text-secondary); padding: 4px 8px; border-bottom: 1px solid var(--figma-color-border); }
+      .preview-table td { padding: 6px 8px; border-bottom: 1px solid var(--figma-color-border); vertical-align: top; overflow-wrap: anywhere; }
+      .preview-table tr:last-child td { border-bottom: 0; }
+      .preview-table td:first-child { white-space: nowrap; }
+      .status-pill { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 11px; background: var(--figma-color-bg-secondary); color: var(--figma-color-text-secondary); border: 1px solid var(--figma-color-border); }
+      .status-pill[data-action="create"], .status-pill[data-action="link"] { background: var(--plugin-accent-subtle); color: var(--plugin-accent); border-color: transparent; }
+      .status-pill[data-action="update"] { background: var(--badge-alias-bg); color: var(--badge-alias-fg); border-color: transparent; }
+
       .review-toolbar { display: grid; gap: 8px; }
       .review-search-row { display: flex; align-items: center; gap: 8px 16px; flex-wrap: wrap; }
       .review-search-row input[type="search"] { flex: 1 1 160px; width: auto; min-width: 0; }
@@ -898,11 +908,13 @@
       /* Help text: smaller, lighter and quieter than the labels it explains. */
       .toggle + .summary-text, .field > .summary-text { font-size: 11px; font-weight: 400; line-height: 1.5; color: var(--figma-color-text-tertiary, var(--figma-color-text-secondary)); }
       .toggle + .summary-text { padding-inline-start: 24px; }
-      details.audit-report { padding-block: 4px; }
-      details.audit-report > summary { padding-block: 4px; cursor: pointer; font-weight: 500; color: var(--figma-color-text); }
-      details.audit-report > * + * { margin-top: 12px; }
-      details.audit-report > .toggle + .summary-text { margin-top: 4px; }
-      details.audit-report > .summary-text + .toggle, details.audit-report > .summary-text + .field { margin-top: 16px; }
+      /* Disclosure body sits inside the card with the same side padding as the summary. */
+      details.disclosure > :not(summary) { margin-inline: 12px; }
+      details.disclosure > summary + * { margin-top: 12px; }
+      details.disclosure > :not(summary):last-child { margin-bottom: 12px; }
+      details.disclosure > * + * { margin-top: 12px; }
+      details.disclosure > .toggle + .summary-text { margin-top: 4px; }
+      details.disclosure > .summary-text + .toggle, details.disclosure > .summary-text + .field { margin-top: 16px; }
 
       /* ── Empty ── */
       .empty {
@@ -1111,7 +1123,7 @@
             <span data-i18n="toggle_auto_scan">Auto-refresh on selection change</span>
           </label>
 
-          <details id="advancedOptions" class="audit-report">
+          <details id="advancedOptions" class="disclosure">
             <summary data-i18n="advanced_options">Advanced: grid, aliases, merge similar colors, snap scales, reuse variables</summary>
 
           <div class="field">
@@ -1198,7 +1210,7 @@
 
         <!-- Step 2: Review -->
         <div class="step-panel step-panel--review" data-step="2" id="stepPanel2">
-          <details id="auditReport" class="audit-report">
+          <details id="auditReport" class="disclosure">
             <summary data-i18n="audit_title">Consistency report</summary>
             <div id="auditBody"></div>
             <div class="review-bulk">
@@ -1256,7 +1268,7 @@
           <p class="summary-text" data-i18n="step3_desc">Choose what to create from the scanned tokens:</p>
 
           <div id="creationPreview" class="summary-text" aria-live="polite"></div>
-          <details id="modePanel" class="audit-report">
+          <details id="modePanel" class="disclosure">
             <summary data-i18n="mode_title">Add a second mode (for example Dark)</summary>
             <p class="summary-text" data-i18n="mode_help">1. Select the base frames (for example Light) and mark them. 2. Select the matching frames (for example Dark) in the same order. 3. Write their values into the variables already bound to the base layers. Layers must keep the same type and name.</p>
             <div class="field">

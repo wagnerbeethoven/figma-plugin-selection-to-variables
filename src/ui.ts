@@ -585,7 +585,7 @@ function renderDesignGuide() {
     checkbox.addEventListener("change", () => { if (checkbox.checked) guideSections.add(section); else guideSections.delete(section); renderDesignGuide(); });
     label.append(checkbox, document.createTextNode(`${t("guide_" + section, state.locale)} (${count})`)); designGuidePanelEl.append(label);
   }
-  const details = document.createElement("details"), summary = document.createElement("summary"); summary.textContent = t("guide_preview", state.locale); details.append(summary);
+  const details = document.createElement("details"), summary = document.createElement("summary"); details.className = "disclosure"; summary.textContent = t("guide_preview", state.locale); details.append(summary);
   details.id = "guide-preview";
   const list = document.createElement("div");
   let populated = false;
@@ -815,14 +815,27 @@ window.addEventListener("message", (event: MessageEvent) => {
         apply.textContent = t("preview_apply_impact", state.locale, { bindings: bound, layers });
         previewEl.append(apply);
       }
-      const details = document.createElement("details");
+      const details = document.createElement("details"); details.className = "disclosure";
       const title = document.createElement("summary"); title.textContent = t("preview_details", state.locale); details.append(title);
       const list = document.createElement("div");
       let populated = false;
       details.addEventListener("toggle", () => {
         if (!details.open || populated) return;
         populated = true;
-        renderPagedList(entries, list, entry => { const li = document.createElement("li"); li.textContent = `${t("preview_" + entry.action, state.locale)}: ${entry.name}${entry.linked ? " → " + entry.linked : entry.primitive ? " → " + entry.primitive : ""}`; return li; }, "ul", 100);
+        const cell = (tag: string, text: string) => { const el = document.createElement(tag); el.textContent = text; return el; };
+        const head = () => {
+          const row = document.createElement("tr");
+          row.append(cell("th", t("preview_col_status", state.locale)), cell("th", t("preview_col_variable", state.locale)), cell("th", t("preview_col_target", state.locale)));
+          return row;
+        };
+        renderPagedList(entries, list, entry => {
+          const row = document.createElement("tr");
+          const status = document.createElement("td"), pill = cell("span", t("preview_" + entry.action, state.locale));
+          pill.className = "status-pill"; pill.dataset.action = entry.action; status.append(pill);
+          row.append(status, cell("td", entry.name), cell("td", entry.linked ?? entry.primitive ?? ""));
+          return row;
+        }, "table", 100, head);
+
       });
       details.append(list); previewEl.append(details);
     }
@@ -854,7 +867,7 @@ window.addEventListener("message", (event: MessageEvent) => {
     if (message.requestId === activeScanRequestId) finishScan(message.requestId);
     if (!pendingRequests.has(message.requestId)) return;
     if (Array.isArray(message.failures) && message.failures.length) {
-      const details = document.createElement("details"); details.open = true;
+      const details = document.createElement("details"); details.className = "disclosure"; details.open = true;
       const title = document.createElement("summary"); title.textContent = t("application_failures", state.locale, {count:message.failures.length}); details.append(title);
       const list = document.createElement("ul");
       message.failures.forEach((failure: {target:string;field:string;reason:string}) => {const li=document.createElement("li");li.textContent=`${failure.target} · ${failure.field}: ${failure.reason}`;list.append(li);});
@@ -1266,11 +1279,12 @@ function render() {
   syncStepUI();
 }
 
-function renderPagedList<T>(items: T[], container: HTMLElement, build: (item: T) => HTMLElement, tag = "div", pageSize = 50) {
+function renderPagedList<T>(items: T[], container: HTMLElement, build: (item: T) => HTMLElement, tag = "div", pageSize = 50, header?: () => HTMLElement) {
   let page = 0;
   const draw = (focusDirection?: string) => {
     container.replaceChildren();
-    const list = document.createElement(tag); list.className = "paged-items";
+    const list = document.createElement(tag); list.className = tag === "table" ? "preview-table" : "paged-items";
+    if (header) list.append(header());
     const start = page * pageSize;
     for (const item of items.slice(start, start + pageSize)) list.append(build(item));
     container.append(list);
