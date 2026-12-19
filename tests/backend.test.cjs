@@ -225,6 +225,8 @@ test('created variables get scopes and code syntax; primitives are hidden from p
   assert.ok(primitives.every(v=>v.hiddenFromPublishing===true));
   assert.ok(aliases.every(v=>Array.isArray(v.scopes) && v.scopes.length>0 && !v.scopes.includes('ALL_SCOPES')));
   assert.ok(aliases.every(v=>/^var\(--[a-z0-9-]+\)$/.test(v.codeSyntax?.WEB??'')));
+  assert.ok(aliases.every(v=>/^Seen in: .+\. \d+ use\(s\)\.$/.test(v.description??'')), 'new variables say where they were seen');
+  assert.ok(primitives.every(v=>/Shared value/.test(v.description??'')), 'primitives say they are shared values');
 });
 
 test('semantic colors preserve different roles and share an exact primitive', async () => {

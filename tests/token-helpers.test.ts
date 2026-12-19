@@ -797,3 +797,12 @@ test("role keys also ignore value suffixes", () => {
   assert.equal(roleKey("semantic/spacing/card/padding-12-5"), "semantic/spacing/card/padding");
   assert.equal(roleKey("semantic/color/action/button-primary"), "semantic/color/action/button-primary");
 });
+
+test("a description is set on a new variable and capped", () => {
+  const variable: any = { name: "x" };
+  applyNewVariableMeta(variable, { type: "FLOAT", category: "layout/gap", description: "a".repeat(400) });
+  assert.equal(variable.description.length, 300);
+  const none: any = { name: "y" };
+  applyNewVariableMeta(none, { type: "FLOAT", category: "layout/gap" });
+  assert.equal(none.description, undefined);
+});

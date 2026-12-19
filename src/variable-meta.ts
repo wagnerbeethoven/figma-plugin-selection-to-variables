@@ -46,6 +46,7 @@ export function webCodeSyntax(name: string): string {
 
 export type VariableMetaTarget = {
   name: string;
+  description?: string;
   scopes?: VariableScope[];
   hiddenFromPublishing?: boolean;
   setVariableCodeSyntax?: (platform: "WEB" | "ANDROID" | "iOS", value: string) => void;
@@ -56,8 +57,9 @@ export type VariableMetaTarget = {
  * library consumers see it. Never applied to variables that already existed, so manual edits survive.
  * A failure here must not stop creation, so every step is isolated.
  */
-export function applyNewVariableMeta(variable: VariableMetaTarget, options: { type: string; category?: string; roleVotes?: RoleVotes; roleEdited?: boolean; primitive?: boolean }) {
+export function applyNewVariableMeta(variable: VariableMetaTarget, options: { type: string; category?: string; roleVotes?: RoleVotes; roleEdited?: boolean; primitive?: boolean; description?: string }) {
   try { if (!options.primitive) variable.scopes = scopesForItem(options); } catch { /* older files or runtimes */ }
   try { if (options.primitive) variable.hiddenFromPublishing = true; } catch { /* ignore */ }
+  try { if (options.description) variable.description = options.description.slice(0, 300); } catch { /* ignore */ }
   try { if (typeof variable.setVariableCodeSyntax === "function") variable.setVariableCodeSyntax("WEB", webCodeSyntax(variable.name)); } catch { /* ignore */ }
 }

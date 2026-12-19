@@ -557,6 +557,14 @@ async function previewVariables(payload: CreatePayload & { requestId?: number })
   }
 }
 
+/** Where a token was seen, for the description of the variable created from it: up to three source layers and the number of uses. */
+function describeSources(item: { sources?: string[]; occurrences?: number }): string | undefined {
+  const sources = (item.sources ?? []).filter(Boolean);
+  if (!sources.length) return undefined;
+  const shown = sources.slice(0, 3).map(source => source.split(" > ").slice(-2).join(" > ")).join("; ") + (sources.length > 3 ? "…" : "");
+  return t("variable_desc_used", session.locale, { sources: shown, count: item.occurrences ?? sources.length });
+}
+
 /** Complete preflight before creating collections, modes or variables. */
 async function createVariables(payload: CreatePayload) {
   const { plan, collectionName, modeName, allVars } = await prepareVariablePlan(payload);
@@ -580,11 +588,11 @@ async function createVariables(payload: CreatePayload) {
     let value = entry.value as VariableValue;
     if (entry.rootName && primitives) {
       let root = rootsByName.get(entry.rootName);
-      if (!root) { root = figma.variables.createVariable(entry.rootName, primitives.collection, entry.item.type); root.setValueForMode(primitives.modeId, value); applyNewVariableMeta(root, { type: entry.item.type, category: entry.item.category, primitive: true }); rootsByName.set(entry.rootName, root); primitiveStats.primitivesCreated++; }
+      if (!root) { root = figma.variables.createVariable(entry.rootName, primitives.collection, entry.item.type); root.setValueForMode(primitives.modeId, value); applyNewVariableMeta(root, { type: entry.item.type, category: entry.item.category, primitive: true, description: t("variable_desc_primitive", session.locale) }); rootsByName.set(entry.rootName, root); primitiveStats.primitivesCreated++; }
       value = { type: "VARIABLE_ALIAS", id: root.id };
     }
     let variable = byName.get(entry.name);
-    if (!variable) { variable = figma.variables.createVariable(entry.name, collection, entry.item.type); applyNewVariableMeta(variable, { type: entry.item.type, category: entry.item.category, roleVotes: entry.item.roleVotes, roleEdited: entry.item.roleEdited }); byName.set(entry.name, variable); created++; }
+    if (!variable) { variable = figma.variables.createVariable(entry.name, collection, entry.item.type); applyNewVariableMeta(variable, { type: entry.item.type, category: entry.item.category, roleVotes: entry.item.roleVotes, roleEdited: entry.item.roleEdited, description: describeSources(entry.item) }); byName.set(entry.name, variable); created++; }
     else if (entry.action === "update") updated++;
     else reused++;
     if (entry.action !== "reuse") variable.setValueForMode(modeId, value);
