@@ -1,4 +1,4 @@
-import { round, slugify, inferState, hasSome } from "./shared";
+import { round, slugify, inferState, hasSome } from "../shared/shared";
 import { getSemanticContext, flattenSelection, inferColorCategory, disambiguateNames } from "./scan-items";
 import { rgbaFromPaint, type RgbaValue } from "./value-helpers";
 

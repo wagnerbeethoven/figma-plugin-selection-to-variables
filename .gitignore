@@ -1,6 +1,9 @@
 node_modules
 dist
 .tmp-tests
+.claude/settings.local.json
+claude-conta2.cmd
+.code-review-graph
 *.log
 *.tmp
 Thumbs.db

@@ -1,4 +1,4 @@
-import { normalizeNumber, round, type VariableKind } from "./shared";
+import { normalizeNumber, round, type VariableKind } from "../shared/shared";
 
 export type RgbaValue = { r: number; g: number; b: number; a: number };
 

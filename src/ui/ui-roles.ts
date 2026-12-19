@@ -1,5 +1,5 @@
-import { COLOR_ROLES, suggestRole, type ColorRole } from "./color-role";
-import { t } from "./i18n";
+import { COLOR_ROLES, suggestRole, type ColorRole } from "../shared/color-role";
+import { t } from "../shared/i18n";
 import { state, type UiItem } from "./ui-context";
 import { applyRole } from "./ui-cards";
 

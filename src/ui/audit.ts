@@ -1,6 +1,6 @@
-import { clusterColors, COMMON_FONT_SIZES, type ColorValue } from "./shared";
-import { numericPurpose } from "./naming";
-import { summarizeContrast, type ContrastScan, type ContrastSummary } from "./contrast";
+import { clusterColors, COMMON_FONT_SIZES, type ColorValue } from "../shared/shared";
+import { numericPurpose } from "../shared/naming";
+import { summarizeContrast, type ContrastScan, type ContrastSummary } from "../shared/contrast";
 
 export type AuditItem = { id: string; type: "COLOR" | "STRING" | "FLOAT"; category: string; value: unknown; occurrences?: number };
 

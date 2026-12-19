@@ -1,14 +1,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { selectReviewedCandidates } from "../src/operations";
-import { reconcileReview, matchesSearch } from "../src/review";
-import { buildVariablePlan, resolveAliasValue, roleKey } from "../src/variable-plan";
-import { CLEANUP_PRESETS, detectPreset } from "../src/presets";
-import { auditToCsv, auditToMarkdown, buildAuditLines, buildAuditReport, consistencyScore } from "../src/audit";
-import { blend, contrastRatio, isLargeText, summarizeContrast, toHex } from "../src/contrast";
-import { renameForCategory, roleFromShape, roleOf, suggestRole, withRole } from "../src/color-role";
-import { applyNewVariableMeta, scopesFor, scopesForItem, webCodeSyntax } from "../src/variable-meta";
-import { migrateNamePrefix, colorPrimitiveName, colorScaleName, primitiveName, suggestedName, semanticContext, disambiguateTokenNames } from "../src/naming";
+import { selectReviewedCandidates } from "../src/backend/operations";
+import { reconcileReview, matchesSearch } from "../src/ui/review";
+import { buildVariablePlan, resolveAliasValue, roleKey } from "../src/shared/variable-plan";
+import { CLEANUP_PRESETS, detectPreset } from "../src/ui/presets";
+import { auditToCsv, auditToMarkdown, buildAuditLines, buildAuditReport, consistencyScore } from "../src/ui/audit";
+import { blend, contrastRatio, isLargeText, summarizeContrast, toHex } from "../src/shared/contrast";
+import { renameForCategory, roleFromShape, roleOf, suggestRole, withRole } from "../src/shared/color-role";
+import { applyNewVariableMeta, scopesFor, scopesForItem, webCodeSyntax } from "../src/shared/variable-meta";
+import { migrateNamePrefix, colorPrimitiveName, colorScaleName, primitiveName, suggestedName, semanticContext, disambiguateTokenNames } from "../src/shared/naming";
 
 import {
   type VariableKind,
@@ -26,14 +26,14 @@ import {
   sanitizeVariableName,
   slugify,
   snapToScale,
-} from "../src/shared";
+} from "../src/shared/shared";
 import {
   buildExportFilename,
   buildTokenTree,
   formatTokens,
   mapTokenType,
   serializeValue,
-} from "../src/export-tokens";
+} from "../src/ui/export-tokens";
 
 test("slugify removes accents and punctuation", () => {
   assert.equal(slugify("Botão Primário / CTA"), "botao-primario-cta");

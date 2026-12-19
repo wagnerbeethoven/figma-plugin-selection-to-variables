@@ -1,5 +1,5 @@
 import type { NodeEntry } from "./scan-items";
-import { blend, isLargeText, toHex, type ContrastPair, type ContrastScan, type Rgba } from "./contrast";
+import { blend, isLargeText, toHex, type ContrastPair, type ContrastScan, type Rgba } from "../shared/contrast";
 
 const MAX_PAIRS = 500;
 const DEFAULT_FONT_SIZE = 14;

@@ -1,5 +1,5 @@
-import { numericPurpose, primitiveName, type NamingMode } from "./naming";
-import { buildGridStepName, COMMON_FONT_SIZES, COMMON_RADII, generateGridScale, snapToScale, type GridConfig, type SnapMode } from "./shared";
+import { numericPurpose, primitiveName, type NamingMode } from "../shared/naming";
+import { buildGridStepName, COMMON_FONT_SIZES, COMMON_RADII, generateGridScale, snapToScale, type GridConfig, type SnapMode } from "../shared/shared";
 import { parseCustomSteps } from "./ui-format";
 import { primitiveStyleEl, colorAliasEnabledEl, colorToleranceEl, gridBaseUnitSelectEl, gridCustomStepsEl, gridEnabledEl, gridSnapModeSelectEl, matchExistingEl, namingModeEl, scaleSnapEl, type UiItem } from "./ui-context";
 

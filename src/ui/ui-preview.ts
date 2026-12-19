@@ -1,4 +1,4 @@
-import { t } from "./i18n";
+import { t } from "../shared/i18n";
 import { previewEl, state } from "./ui-context";
 import { renderPagedList } from "./ui-cards";
 

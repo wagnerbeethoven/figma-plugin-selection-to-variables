@@ -1,6 +1,6 @@
 import { aboutBuildDateEl, aboutButtonEl, aboutCloseButtonEl, aboutDialogEl, aboutVersionEl, state, whatsNewListEl, whatsNewSummaryEl } from "./ui-context";
 import { escapeHtml, formatBuildDate } from "./ui-format";
-import { Locale, t } from "./i18n";
+import { Locale, t } from "../shared/i18n";
 
 declare const PLUGIN_VERSION: string;
 declare const PLUGIN_BUILD_DATE: string;

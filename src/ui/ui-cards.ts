@@ -2,8 +2,8 @@ import { UiColorStyle, UiEffectStyle, UiItem, UiTextStyle, collapsedGroups, expa
 import { escapeHtml, formatTextStyleValue, rgbaLabel, summarizeEffects } from "./ui-format";
 import { computeAliasPreview } from "./ui-options";
 import { reviewGroupPath } from "./review";
-import { COLOR_ROLES, renameForCategory, roleOf, withRole, type ColorRole } from "./color-role";
-import { t } from "./i18n";
+import { COLOR_ROLES, renameForCategory, roleOf, withRole, type ColorRole } from "../shared/color-role";
+import { t } from "../shared/i18n";
 
 /** Callbacks into the main UI module, set once at startup (avoids a circular import). */
 export const hooks = {

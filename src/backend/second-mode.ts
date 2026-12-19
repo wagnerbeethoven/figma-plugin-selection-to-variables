@@ -1,8 +1,8 @@
 import { asLoose, boundVariableId } from "./node-access";
 import type { NodeEntry } from "./scan-items";
-import { colorPrimitiveName, colorScaleName } from "./naming";
-import { normalizeNumber, round } from "./shared";
-import { applyNewVariableMeta } from "./variable-meta";
+import { colorPrimitiveName, colorScaleName } from "../shared/naming";
+import { normalizeNumber, round } from "../shared/shared";
+import { applyNewVariableMeta } from "../shared/variable-meta";
 /** Second mode (for example Dark): copies values from matching frames into the variables bound on the base frames. */
 type ModeValue = RGB | number;
 export type ModeResult = { updated: number; conflicts: number; skipped: number; variables: number; primitivesCreated?: number; error?: string };

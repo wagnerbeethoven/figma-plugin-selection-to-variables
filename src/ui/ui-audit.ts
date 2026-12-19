@@ -1,6 +1,6 @@
 import { auditCopyButtonEl, auditCsvButtonEl, state } from "./ui-context";
 import { copyText, downloadText } from "./ui-dom";
-import { t } from "./i18n";
+import { t } from "../shared/i18n";
 import { auditToCsv, auditToMarkdown, buildAuditLines, buildAuditReport, consistencyScore, type AuditReport } from "./audit";
 
 let auditSnapshot: { report: AuditReport; score: number | null; markdown: string } | null = null;

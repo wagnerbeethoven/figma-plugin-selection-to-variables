@@ -1,6 +1,6 @@
-import { suggestedName, primitiveName, semanticContext, type NamingMode, type TokenBinding } from "./naming";
-import { hasSome, inferRole, round, type VariableKind } from "./shared";
-import { addVote, roleFromShape, type NodeShape, type RoleVotes } from "./color-role";
+import { suggestedName, primitiveName, semanticContext, type NamingMode, type TokenBinding } from "../shared/naming";
+import { hasSome, inferRole, round, type VariableKind } from "../shared/shared";
+import { addVote, roleFromShape, type NodeShape, type RoleVotes } from "../shared/color-role";
 import { type RgbaValue, rgbaFromPaint, rgbaLabel, isRgbaValue } from "./value-helpers";
 
 export type NodeEntry = { node: SceneNode; trail: string[] };

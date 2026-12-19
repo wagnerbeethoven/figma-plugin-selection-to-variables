@@ -1,8 +1,8 @@
-import { reconcileReview, matchesSearch } from "./review";
-import { buildVariablePlan } from "./variable-plan";
-import { formatPlanError } from "./plan-errors";
-import { guideText } from "./guide-i18n";
-import { migrateNamePrefix, numericPurpose, type NamingMode } from "./naming";
+import { reconcileReview, matchesSearch } from "./ui/review";
+import { buildVariablePlan } from "./shared/variable-plan";
+import { formatPlanError } from "./shared/plan-errors";
+import { guideText } from "./shared/guide-i18n";
+import { migrateNamePrefix, numericPurpose, type NamingMode } from "./shared/naming";
 
 function finishScan(requestId = requests.activeScan) {
   if (requestId === undefined || requestId !== requests.activeScan) return;
@@ -12,22 +12,22 @@ function finishScan(requestId = requests.activeScan) {
   requests.scanRecoveryTimer = undefined;
   if (!requests.pending.size) setBusy(false);
 }
-import { buildAuditReport, consistencyScore } from "./audit";
-import { buildTokenTree, exportFileInfo, formatTokens, type ExportFormat } from "./export-tokens";
-import { type Locale, SUPPORTED_LOCALES, LOCALE_LABELS, t } from "./i18n";
-import { escapeHtml, rgbaToHex } from "./ui-format";
-import { downloadText } from "./ui-dom";
-import { renderRoleSuggestions } from "./ui-roles";
-import { renderPagedTable, renderPreviewEntries, type TableCell } from "./ui-preview";
-import { initAudit, renderAuditReport } from "./ui-audit";
-import { initPresets, syncPresetSelect, syncSegments } from "./ui-presets";
-import { initAbout, renderHowToUse, renderWhatsNew, syncAboutDate } from "./ui-about";
-import { buildColorStyleCard, buildEffectStyleCard, buildTextStyleCard, groupItemsByType, hooks, renderGroupInto, renderPagedList, syncReviewCheckboxes } from "./ui-cards";
-import { computeAliasPreview, getColorTolerance, getGridConfig, getPlanOptions, snappedValue } from "./ui-options";
-import { clusterColors, type ColorValue, type SnapMode } from "./shared";
+import { buildAuditReport, consistencyScore } from "./ui/audit";
+import { buildTokenTree, exportFileInfo, formatTokens, type ExportFormat } from "./ui/export-tokens";
+import { type Locale, SUPPORTED_LOCALES, LOCALE_LABELS, t } from "./shared/i18n";
+import { escapeHtml, rgbaToHex } from "./ui/ui-format";
+import { downloadText } from "./ui/ui-dom";
+import { renderRoleSuggestions } from "./ui/ui-roles";
+import { renderPagedTable, renderPreviewEntries, type TableCell } from "./ui/ui-preview";
+import { initAudit, renderAuditReport } from "./ui/ui-audit";
+import { initPresets, syncPresetSelect, syncSegments } from "./ui/ui-presets";
+import { initAbout, renderHowToUse, renderWhatsNew, syncAboutDate } from "./ui/ui-about";
+import { buildColorStyleCard, buildEffectStyleCard, buildTextStyleCard, groupItemsByType, hooks, renderGroupInto, renderPagedList, syncReviewCheckboxes } from "./ui/ui-cards";
+import { computeAliasPreview, getColorTolerance, getGridConfig, getPlanOptions, snappedValue } from "./ui/ui-options";
+import { clusterColors, type ColorValue, type SnapMode } from "./shared/shared";
 
 
-import { primitiveStyleEl, preview, requests, review, actionTargetEls, advancedOptionsEl, autoScanSelectionEl, backButtonEl, collectionSelectEl, colorAliasEnabledEl, colorToleranceEl, colorsItemsEl, colorsStylesEl, createApplyButtonEl, createButtonEl, creationEmptyEl, designGuidePanelEl, effectsStylesEl, exportButtonEl, exportFormatEl, generateButtonEl, gridBaseUnitFieldEl, gridBaseUnitSelectEl, gridConfigRowEl, gridCustomStepsEl, gridEnabledEl, gridSnapModeSelectEl, guideResultEl, guideSections, guideStatusEl, localeSelectEl, matchExistingEl, modeSelectEl, namingHelpEl, namingModeEl, newCollectionNameEl, newModeNameEl, nextButtonEl, previewEl, repeatedOnlyEl, resultEl, reviewCountEl, scaleSnapEl, scanButtonEl, scanPageButtonEl, searchEl, selectAllVisibleEl, selectNoneVisibleEl, sizesItemsEl, state, statusDotEl, statusTextEl, step1IndicatorEl, step2IndicatorEl, step3IndicatorEl, step4IndicatorEl, stepPanel1El, stepPanel2El, stepPanel3El, stepPanel4El, summaryEl, tabButtonEls, tabColorsEl, tabEffectsEl, tabPanelEls, tabSizesEl, tabTypographyEl, toastEl, typographyDiagnosticsEl, typographyItemsEl, typographyStylesEl, windowToggleButtonEl, type ActionTarget, type ActiveTab, type ToastLevel, type UiColorStyle, type UiEffectStyle, type UiItem, type UiPrefs, type UiTextStyle } from "./ui-context";
+import { primitiveStyleEl, preview, requests, review, actionTargetEls, advancedOptionsEl, autoScanSelectionEl, backButtonEl, collectionSelectEl, colorAliasEnabledEl, colorToleranceEl, colorsItemsEl, colorsStylesEl, createApplyButtonEl, createButtonEl, creationEmptyEl, designGuidePanelEl, effectsStylesEl, exportButtonEl, exportFormatEl, generateButtonEl, gridBaseUnitFieldEl, gridBaseUnitSelectEl, gridConfigRowEl, gridCustomStepsEl, gridEnabledEl, gridSnapModeSelectEl, guideResultEl, guideSections, guideStatusEl, localeSelectEl, matchExistingEl, modeSelectEl, namingHelpEl, namingModeEl, newCollectionNameEl, newModeNameEl, nextButtonEl, previewEl, repeatedOnlyEl, resultEl, reviewCountEl, scaleSnapEl, scanButtonEl, scanPageButtonEl, searchEl, selectAllVisibleEl, selectNoneVisibleEl, sizesItemsEl, state, statusDotEl, statusTextEl, step1IndicatorEl, step2IndicatorEl, step3IndicatorEl, step4IndicatorEl, stepPanel1El, stepPanel2El, stepPanel3El, stepPanel4El, summaryEl, tabButtonEls, tabColorsEl, tabEffectsEl, tabPanelEls, tabSizesEl, tabTypographyEl, toastEl, typographyDiagnosticsEl, typographyItemsEl, typographyStylesEl, windowToggleButtonEl, type ActionTarget, type ActiveTab, type ToastLevel, type UiColorStyle, type UiEffectStyle, type UiItem, type UiPrefs, type UiTextStyle } from "./ui/ui-context";
 
 
 // ── i18n ──────────────────────────────────────────────────────────────────────

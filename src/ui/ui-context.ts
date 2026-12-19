@@ -1,7 +1,7 @@
-import type { ContrastScan } from "./contrast";
-import type { Locale } from "./i18n";
-import type { NamingMode, TokenBinding } from "./naming";
-import type { SnapMode } from "./shared";
+import type { ContrastScan } from "../shared/contrast";
+import type { Locale } from "../shared/i18n";
+import type { NamingMode, TokenBinding } from "../shared/naming";
+import type { SnapMode } from "../shared/shared";
 
 /** Shared UI types, DOM references and review state. */
 export type UiItem = {

@@ -7,7 +7,7 @@ Selection to Variables is a Figma plugin that turns values already used in a des
 It scans the selection or the whole page, detects token candidates, merges near-identical ones, creates variables and styles, binds them back to the layers (with undo), and exports tokens as JSON, DTCG, CSS or Tailwind.
 
 Current package version: `1.4.0`. See [release notes](CHANGELOG.md) and
-[Figma Community publication text](FIGMA-RELEASE.md).
+[Figma Community publication text](docs/FIGMA-RELEASE.md).
 
 ## Overview
 
@@ -176,23 +176,26 @@ npm run lint
 
 ## Project Structure
 
-- `src/code.ts` - plugin backend: message handling, variable and style creation, application to layers
-- `src/scan-items.ts` - collects token candidates (colors, text, sizes, spacing) from layers
-- `src/style-candidates.ts` - reads and names text, color and effect styles from layers
-- `src/value-helpers.ts`, `src/node-access.ts`, `src/variable-meta.ts` (scopes and code syntax for new variables), `src/color-role.ts` (color roles and the rules that suggest them), `src/contrast.ts` and `src/contrast-scan.ts` (WCAG contrast of text over its background), `src/ui-roles.ts` (suggestion panel) - value helpers, type guards and typed access to node properties
-- `src/second-mode.ts` - writes a second mode from matching frames
-- `src/undo-journal.ts` - snapshots and restore for the undo action
-- `src/variable-plan.ts` - pure preflight plan shared by preview and creation
-- `src/design-guide.ts` - Design Guide generator
-- `src/export-tokens.ts` - JSON, DTCG, CSS and Tailwind output
-- `src/audit.ts`, `src/presets.ts` - consistency report and cleanup presets
-- `src/ui.html`, `src/ui.ts` - UI template and main UI flow
-- `src/ui-context.ts` - UI types, DOM references and review state
-- `src/ui-cards.ts`, `src/ui-preview.ts` - review cards, grouped lists, pagination and the creation preview table
-- `src/ui-options.ts`, `src/ui-presets.ts`, `src/ui-audit.ts`, `src/ui-about.ts` - option readers, presets, report panel and About dialog
-- `src/ui-format.ts`, `src/ui-dom.ts` - pure formatting helpers and browser helpers (download, clipboard)
+- `src/code.ts`, `src/ui.ts`, `src/ui.html` - the two entry points (plugin backend and UI) and the UI template. The build bundles them into `dist/`
+- `src/backend/` - code that only runs in the plugin backend:
+  - `scan-items.ts` collects token candidates (colors, text, sizes, spacing) from layers; `style-candidates.ts` reads and names text, color and effect styles
+  - `value-helpers.ts`, `node-access.ts` - value helpers, type guards and typed access to node properties
+  - `contrast-scan.ts` - WCAG contrast of text over its background
+  - `second-mode.ts` - writes a second mode from matching frames; `undo-journal.ts` - snapshots and restore for the undo action
+  - `design-guide.ts` - Design Guide generator; `operations.ts` - review selection helpers
+- `src/shared/` - code used by both sides:
+  - `variable-plan.ts` - pure preflight plan shared by preview and creation
+  - `variable-meta.ts` - scopes and code syntax for new variables
+  - `color-role.ts` - color roles and the rules that suggest them; `contrast.ts` - contrast math
+  - `naming.ts`, `shared.ts`, `plan-errors.ts` - naming rules, common helpers and plan errors
+  - `i18n.ts`, `guide-i18n.ts` - interface and documentation strings
+- `src/ui/` - code that only runs in the plugin UI:
+  - `ui-context.ts` (types, DOM references, review state), `ui-cards.ts` and `ui-preview.ts` (review cards, pagination, creation preview), `ui-roles.ts` (role suggestions)
+  - `ui-options.ts`, `ui-presets.ts`, `ui-audit.ts`, `ui-about.ts` (option readers, presets, report panel, About dialog), `ui-format.ts`, `ui-dom.ts` (formatting and browser helpers)
+  - `audit.ts`, `presets.ts`, `review.ts`, `export-tokens.ts` - consistency report, cleanup presets, review reconciliation and JSON/DTCG/CSS/Tailwind output
 - `tests/` - test files
-- `assets/img/` - plugin assets
+- `docs/` - Figma Community publication text and the interface audits
+- `assets/img/` - plugin icons and thumbnail
 - `manifest.json` - Figma plugin manifest
 
 ## Notes

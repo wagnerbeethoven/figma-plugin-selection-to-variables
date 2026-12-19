@@ -9,6 +9,7 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Internal
 
+- Source split into `src/backend`, `src/shared` and `src/ui`; docs moved to `docs/`; local settings are no longer tracked.
 - Added ESLint (`npm run lint`), `npm run typecheck` and `npm run check`; removed the dead code the linter found.
 
 ### Fixed

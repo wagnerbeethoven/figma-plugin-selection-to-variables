@@ -1,6 +1,6 @@
-import { slugify, rgbaToPaletteName, type VariableKind } from "./shared";
-import { scopesForItem, webCodeSyntax } from "./variable-meta";
-import type { RoleVotes } from "./color-role";
+import { slugify, rgbaToPaletteName, type VariableKind } from "../shared/shared";
+import { scopesForItem, webCodeSyntax } from "../shared/variable-meta";
+import type { RoleVotes } from "../shared/color-role";
 
 export type ExportableValue =
   | {

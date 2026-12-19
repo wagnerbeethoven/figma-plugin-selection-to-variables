@@ -1,5 +1,5 @@
-import { guideText } from "./guide-i18n";
-import { type Locale, t } from "./i18n";
+import { guideText } from "../shared/guide-i18n";
+import { type Locale, t } from "../shared/i18n";
 
 type RgbaValue = { r: number; g: number; b: number; a: number };
 

@@ -1,4 +1,4 @@
-import type { Locale } from "./i18n";
+import type { Locale } from "../shared/i18n";
 
 /** Pure formatting helpers for the UI. */
 export function parseCustomSteps(input: string): number[] {

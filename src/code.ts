@@ -1,18 +1,18 @@
-import { collectContrast } from "./contrast-scan";
-import type { ContrastScan } from "./contrast";
-import { applyNewVariableMeta } from "./variable-meta";
-import { beginJournal, journalNode, journalSize, undoJournal } from "./undo-journal";
-import { applyModeValues, ensureMode } from "./second-mode";
-import { flattenSelection, collectColorItems, collectTextItems, collectSizeItems, setNamingMode, type RawItem, type ItemGroup } from "./scan-items";
-import { generateDesignSystem, type GenerateDesignSystemPayload } from "./design-guide";
-import { PlanError, formatPlanError } from "./plan-errors";
-import { buildVariablePlan, resolveAliasValue, type VariableSnapshot } from "./variable-plan";
-import { disambiguateTokenNames, type NamingMode, type TokenBinding } from "./naming";
-import { selectReviewedCandidates } from "./operations";
-import { type GridConfig, type VariableKind } from "./shared";
-import { type Locale, t } from "./i18n";
-import { applyTextStyleSignature, cloneEffects, collectColorStyleCandidatesFromNodes, collectEffectStyleCandidatesFromNodes, collectTextStyleCandidatesFromNodes, emptyTextStyleDiagnostics, isAllowedSelectionNode, serializeEffects, type ColorStyleCandidate, type EffectStyleCandidate, type TextStyleCandidate, type TextStyleDiagnostics } from "./style-candidates";
-import { hasEffectOffset, hasUniformCornerRadius, isRgbaValue, isSupportedVariableKind, numberKey, rgbaKey, solidPaintFromRgba, stringKey, type RgbaValue } from "./value-helpers";
+import { collectContrast } from "./backend/contrast-scan";
+import type { ContrastScan } from "./shared/contrast";
+import { applyNewVariableMeta } from "./shared/variable-meta";
+import { beginJournal, journalNode, journalSize, undoJournal } from "./backend/undo-journal";
+import { applyModeValues, ensureMode } from "./backend/second-mode";
+import { flattenSelection, collectColorItems, collectTextItems, collectSizeItems, setNamingMode, type RawItem, type ItemGroup } from "./backend/scan-items";
+import { generateDesignSystem, type GenerateDesignSystemPayload } from "./backend/design-guide";
+import { PlanError, formatPlanError } from "./shared/plan-errors";
+import { buildVariablePlan, resolveAliasValue, type VariableSnapshot } from "./shared/variable-plan";
+import { disambiguateTokenNames, type NamingMode, type TokenBinding } from "./shared/naming";
+import { selectReviewedCandidates } from "./backend/operations";
+import { type GridConfig, type VariableKind } from "./shared/shared";
+import { type Locale, t } from "./shared/i18n";
+import { applyTextStyleSignature, cloneEffects, collectColorStyleCandidatesFromNodes, collectEffectStyleCandidatesFromNodes, collectTextStyleCandidatesFromNodes, emptyTextStyleDiagnostics, isAllowedSelectionNode, serializeEffects, type ColorStyleCandidate, type EffectStyleCandidate, type TextStyleCandidate, type TextStyleDiagnostics } from "./backend/style-candidates";
+import { hasEffectOffset, hasUniformCornerRadius, isRgbaValue, isSupportedVariableKind, numberKey, rgbaKey, solidPaintFromRgba, stringKey, type RgbaValue } from "./backend/value-helpers";
 
 
 
