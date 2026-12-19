@@ -509,7 +509,7 @@ const messageHandlers: Record<string, (message: any) => void> = {
     document.getElementById("undoApplyNotice")?.remove();
     if (message.count > 0) {
       const undo = document.createElement("button");
-      undo.id = "undoApplyButton"; undo.className = "btn-ghost"; undo.style.width = "auto";
+      undo.id = "undoApplyButton"; undo.className = "btn-ghost btn-auto";
       undo.textContent = t("btn_undo_apply", state.locale, { count: message.count });
       undo.addEventListener("click", () => { undo.disabled = true; sendPluginMessage({ type: "undo-application" }); });
       const notice = document.createElement("div"); notice.className = "undo-notice"; notice.id = "undoApplyNotice";
@@ -542,7 +542,7 @@ const messageHandlers: Record<string, (message: any) => void> = {
     finishScan(typeof message.requestId === "number" ? message.requestId : requests.activeScan);
     summaryEl.replaceChildren();
     const text = document.createElement("span"); text.textContent = t("scan_large_warning", state.locale, { layers: message.layers });
-    const proceed = document.createElement("button"); proceed.className = "btn-ghost"; proceed.style.width = "auto"; proceed.textContent = t("scan_large_proceed", state.locale);
+    const proceed = document.createElement("button"); proceed.className = "btn-ghost btn-auto"; proceed.textContent = t("scan_large_proceed", state.locale);
     proceed.addEventListener("click", () => requestPageScan(true));
     summaryEl.append(text, document.createTextNode(" "), proceed);
     return;

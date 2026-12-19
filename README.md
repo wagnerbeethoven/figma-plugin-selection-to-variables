@@ -178,7 +178,7 @@ npx tsc --noEmit
 - `src/code.ts` - plugin backend: message handling, variable and style creation, application to layers
 - `src/scan-items.ts` - collects token candidates (colors, text, sizes, spacing) from layers
 - `src/style-candidates.ts` - reads and names text, color and effect styles from layers
-- `src/value-helpers.ts` - value helpers and type guards for the backend
+- `src/value-helpers.ts`, `src/node-access.ts` - value helpers, type guards and typed access to node properties
 - `src/second-mode.ts` - writes a second mode from matching frames
 - `src/undo-journal.ts` - snapshots and restore for the undo action
 - `src/variable-plan.ts` - pure preflight plan shared by preview and creation
@@ -187,7 +187,7 @@ npx tsc --noEmit
 - `src/audit.ts`, `src/presets.ts` - consistency report and cleanup presets
 - `src/ui.html`, `src/ui.ts` - UI template and main UI flow
 - `src/ui-context.ts` - UI types, DOM references and review state
-- `src/ui-cards.ts` - review cards, grouped lists and pagination
+- `src/ui-cards.ts`, `src/ui-preview.ts` - review cards, grouped lists, pagination and the creation preview table
 - `src/ui-options.ts`, `src/ui-presets.ts`, `src/ui-audit.ts`, `src/ui-about.ts` - option readers, presets, report panel and About dialog
 - `src/ui-format.ts`, `src/ui-dom.ts` - pure formatting helpers and browser helpers (download, clipboard)
 - `tests/` - test files

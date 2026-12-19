@@ -156,7 +156,7 @@ export function buildItemCard(item: UiItem) {
   checkbox.checked = item.include;
   checkbox.setAttribute("aria-label", `${t("checkbox_include", loc)}: ${item.name}`);
   itemCheckboxDrafts.set(checkbox, item);
-  checkbox.style.cssText = "width:14px;height:14px;padding:0;cursor:pointer;";
+  checkbox.className = "item-checkbox";
 
   nameInput.addEventListener("input", (e: Event) => {
     item.name = (e.target as HTMLInputElement).value;
@@ -226,7 +226,7 @@ export function buildTextStyleCard(item: UiTextStyle) {
   checkbox.type = "checkbox";
   checkbox.checked = item.include;
   checkbox.setAttribute("aria-label", `${t("checkbox_include", state.locale)}: ${item.name}`);
-  checkbox.style.cssText = "width:14px;height:14px;padding:0;cursor:pointer;";
+  checkbox.className = "item-checkbox";
   checkbox.addEventListener("change", (e: Event) => {
     item.include = (e.target as HTMLInputElement).checked;
     hooks.syncCreateActions();
@@ -267,7 +267,7 @@ export function buildColorStyleCard(item: UiColorStyle) {
   checkbox.type = "checkbox";
   checkbox.checked = item.include;
   checkbox.setAttribute("aria-label", `${t("checkbox_include", state.locale)}: ${item.name}`);
-  checkbox.style.cssText = "width:14px;height:14px;padding:0;cursor:pointer;";
+  checkbox.className = "item-checkbox";
   checkbox.addEventListener("change", (e: Event) => {
     item.include = (e.target as HTMLInputElement).checked;
     hooks.syncCreateActions();
@@ -307,7 +307,7 @@ export function buildEffectStyleCard(item: UiEffectStyle) {
   checkbox.type = "checkbox";
   checkbox.checked = item.include;
   checkbox.setAttribute("aria-label", `${t("checkbox_include", state.locale)}: ${item.name}`);
-  checkbox.style.cssText = "width:14px;height:14px;padding:0;cursor:pointer;";
+  checkbox.className = "item-checkbox";
   checkbox.addEventListener("change", (e: Event) => {
     item.include = (e.target as HTMLInputElement).checked;
     hooks.syncCreateActions();

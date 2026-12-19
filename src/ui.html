@@ -907,6 +907,16 @@
 
       .audit-score { font-size: 14px; font-weight: 600; color: var(--figma-color-text); }
 
+      .btn-auto { width: auto; }
+      .btn-compact { width: auto; padding: 4px 8px; font-size: 11px; }
+      .btn-cta { width: auto; padding: 8px 20px; }
+      .button-row { display: flex; gap: 8px; flex-wrap: wrap; }
+      .section-title { margin: 12px 0 4px; padding-top: 8px; border-top: 1px solid var(--figma-color-border); }
+      .export-row { display: flex; gap: 8px; align-items: center; }
+      .export-row .field-label { margin: 0; }
+      .export-row select { width: auto; }
+      .item-checkbox { width: 14px; height: 14px; padding: 0; cursor: pointer; }
+
       .review-toolbar { display: grid; gap: 8px; }
       .review-search-row { display: flex; align-items: center; gap: 8px 16px; flex-wrap: wrap; }
       .review-search-row input[type="search"] { flex: 1 1 160px; width: auto; min-width: 0; }
@@ -1063,7 +1073,7 @@
         <div class="header-actions">
               <select id="localeSelect" class="locale-select" data-i18n-aria-label="aria_language" aria-label="Language"><option value="en">English</option><option value="pt-BR">Português</option><option value="es">Español</option></select>
           <button class="about-btn btn-ghost" id="aboutButton" aria-haspopup="dialog" data-i18n="about_btn">About</button>
-          <button class="btn-ghost" id="windowToggleButton" style="width:auto;padding:4px 8px;font-size:11px;">Maximize</button>
+          <button class="btn-ghost btn-compact" id="windowToggleButton">Maximize</button>
         </div>
       </header>
 
@@ -1105,8 +1115,8 @@
           <div class="scan-cta">
             <p data-i18n="scan_cta_desc">Select Groups, Frames, or Sections in Figma, then scan to extract tokens.</p>
             <div class="scan-cta-actions">
-              <button class="btn-primary" data-loading="false" id="scanButton" style="width:auto;padding:8px 20px;">Scan selection</button>
-              <button class="btn-ghost" id="scanPageButton" data-i18n="btn_scan_page" style="width:auto;">Scan whole page</button>
+              <button class="btn-primary btn-cta" data-loading="false" id="scanButton">Scan selection</button>
+              <button class="btn-ghost btn-auto" id="scanPageButton" data-i18n="btn_scan_page">Scan whole page</button>
             </div>
           </div>
           <div class="status-bar">
@@ -1233,8 +1243,8 @@
             <summary id="auditSummary" data-i18n="audit_title">Consistency report</summary>
             <div id="auditBody"></div>
             <div class="review-bulk">
-              <button class="btn-ghost" id="auditCopyButton" data-i18n="audit_copy" style="width:auto;">Copy as Markdown</button>
-              <button class="btn-ghost" id="auditCsvButton" data-i18n="audit_csv" style="width:auto;">Download CSV</button>
+              <button class="btn-ghost btn-auto" id="auditCopyButton" data-i18n="audit_copy">Copy as Markdown</button>
+              <button class="btn-ghost btn-auto" id="auditCsvButton" data-i18n="audit_csv">Download CSV</button>
             </div>
           </details>
 
@@ -1255,8 +1265,8 @@
             </div>
             <div class="review-bulk">
               <span class="summary-text" id="reviewCount" role="status" aria-live="polite"></span>
-              <button class="btn-ghost" id="selectAllVisible" data-i18n="review_select_all" style="width:auto;">Select all</button>
-              <button class="btn-ghost" id="selectNoneVisible" data-i18n="review_select_none" style="width:auto;">Select none</button>
+              <button class="btn-ghost btn-auto" id="selectAllVisible" data-i18n="review_select_all">Select all</button>
+              <button class="btn-ghost btn-auto" id="selectNoneVisible" data-i18n="review_select_none">Select none</button>
             </div>
           </div>
           <div class="tab-panels-wrapper">
@@ -1294,9 +1304,9 @@
               <label class="field-label" for="modeName" data-i18n="mode_name_label">Mode name</label>
               <input id="modeName" value="Dark" />
             </div>
-            <div style="display:flex;gap:8px;flex-wrap:wrap;">
-              <button class="btn-ghost" id="modeBaseButton" data-i18n="mode_mark_base" style="width:auto;">Mark selection as base</button>
-              <button class="btn-ghost" id="modeApplyButton" data-i18n="mode_apply" style="width:auto;">Write values from selection</button>
+            <div class="button-row">
+              <button class="btn-ghost btn-auto" id="modeBaseButton" data-i18n="mode_mark_base">Mark selection as base</button>
+              <button class="btn-ghost btn-auto" id="modeApplyButton" data-i18n="mode_apply">Write values from selection</button>
             </div>
             <p class="summary-text" id="modeStatus" role="status"></p>
           </details>
@@ -1328,16 +1338,16 @@
             </label>
           </div>
 
-          <p class="field-label" data-i18n="export_title" style="margin:12px 0 4px;padding-top:8px;border-top:1px solid var(--figma-color-border);">Export tokens to a file</p>
-          <div class="export-row" style="display:flex;gap:8px;align-items:center;">
-            <label class="field-label" for="exportFormat" data-i18n="field_export_format" style="margin:0;">Format</label>
-            <select id="exportFormat" style="width:auto;">
+          <p class="field-label section-title" data-i18n="export_title">Export tokens to a file</p>
+          <div class="export-row">
+            <label class="field-label" for="exportFormat" data-i18n="field_export_format">Format</label>
+            <select id="exportFormat">
               <option value="json" data-i18n="option_export_json">JSON (tokens)</option>
               <option value="dtcg" data-i18n="option_export_dtcg">DTCG / Style Dictionary</option>
               <option value="css" data-i18n="option_export_css">CSS variables</option>
               <option value="tailwind" data-i18n="option_export_tailwind">Tailwind config</option>
             </select>
-            <button class="btn-ghost" id="exportButton" data-i18n="btn_export" style="width:auto;">Export</button>
+            <button class="btn-ghost btn-auto" id="exportButton" data-i18n="btn_export">Export</button>
           </div>
         </div>
 
