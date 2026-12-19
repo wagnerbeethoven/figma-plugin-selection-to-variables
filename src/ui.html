@@ -425,7 +425,7 @@
       .step-panel[data-active="true"] {
         display: flex;
         flex-direction: column;
-        gap: 12px;
+        gap: 16px;
       }
 
       /* ── Form ── */
@@ -877,6 +877,15 @@
         margin: 0;
         line-height: 1.6;
       }
+
+      /* Help text belongs to the control above it; sections stay further apart. */
+      .toggle + .summary-text, .field + .summary-text { margin-top: -10px; }
+      .toggle + .summary-text { padding-inline-start: 24px; }
+      details.audit-report { padding-block: 4px; }
+      details.audit-report > summary { padding-block: 4px; cursor: pointer; font-weight: 500; color: var(--figma-color-text); }
+      details.audit-report > * + * { margin-top: 12px; }
+      details.audit-report > .toggle + .summary-text { margin-top: 4px; }
+      details.audit-report > .summary-text + .toggle, details.audit-report > .summary-text + .field { margin-top: 16px; }
 
       /* ── Empty ── */
       .empty {
