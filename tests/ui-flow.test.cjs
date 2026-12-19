@@ -350,7 +350,7 @@ test('changing the role of a color recategorizes it, renames the generated name 
   const color={id:'c1',name:'semantic/color/background/default',primitiveName:'primitive/color/gray/100-f3f4f6',bindings:[{nodeId:'n1',field:'fills',paintIndex:0}],group:'colors',category:'background',value:{r:0.95,g:0.96,b:0.96,a:1},type:'COLOR',sources:['Title'],description:'',occurrences:1};
   ui.receive({type:'scan-result',items:[color],textStyles:[],colorStyles:[],effectStyles:[],selectionCount:1,repeatedCount:0});
   get('colorsItems').querySelectorAll('.group-header')[1].fire('click');
-  const roleSelect=()=>get('colorsItems').querySelectorAll('select')[0];
+  const roleSelect=()=>get('colorsItems').querySelectorAll('select').find(el=>!String(el.className).includes('group-role-select'));
   assert.ok(roleSelect(),'color cards offer a role select');
   assert.equal(roleSelect().value,'background');
   roleSelect().value='text';roleSelect().fire('change');
@@ -358,4 +358,20 @@ test('changing the role of a color recategorizes it, renames the generated name 
   assert.match(get('colorsItems').querySelector('.item-name-input').value,/^semantic\/color\/text\//);
   ui.receive({type:'scan-result',items:[color],textStyles:[],colorStyles:[],effectStyles:[],selectionCount:1,repeatedCount:0});
   assert.equal(roleSelect().value,'text','the role chosen by the user survives a rescan');
+});
+
+test('role suggestions group colors by evidence and apply in one click; group select sets a role for the whole group',()=>{
+  const ui=fixture(),get=id=>ui.document.getElementById(id);
+  const color=(id,hex,votes)=>({id,name:`semantic/color/background/${id}`,primitiveName:'primitive/color/gray/100-'+hex,bindings:[{nodeId:id,field:'fills',paintIndex:0}],group:'colors',category:'background',value:{r:0.5,g:0.5,b:0.5,a:1},type:'COLOR',sources:[id],description:'',occurrences:3,roleVotes:votes});
+  ui.receive({type:'scan-result',items:[color('a','aaaaaa',{icon:9,background:1}),color('b','bbbbbb',{icon:5}),color('c','cccccc',{background:4})],textStyles:[],colorStyles:[],effectStyles:[],selectionCount:1,repeatedCount:0});
+  const panel=get('colorsItems').querySelector('.role-suggestions');
+  assert.ok(panel,'a suggestion panel is shown');
+  assert.match(panel.querySelectorAll('span')[0].textContent,/: 2$/,'two colors look like icons; the background one is not suggested');
+  panel.querySelectorAll('button')[0].fire('click');
+  assert.equal(get('colorsItems').querySelector('.role-suggestions'),null,'applied suggestions disappear');
+  const names=get('colorsItems').querySelectorAll('.item-name-input');
+  get('colorsItems').querySelectorAll('.group-header')[1].fire('click');
+  const all=get('colorsItems').querySelectorAll('.item-name-input').map(i=>i.value);
+  assert.ok(all.some(n=>n.startsWith('semantic/color/icon/')));
+  assert.ok(all.some(n=>n.startsWith('semantic/color/background/')));
 });

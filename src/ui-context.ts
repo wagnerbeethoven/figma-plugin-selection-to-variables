@@ -7,6 +7,8 @@ export type UiItem = {
   suggestedName?: string;
   /** Set when the user changed the role of a color; the choice then survives rescans. */
   roleEdited?: boolean;
+  /** From the scan: how many uses of this color point to each role. */
+  roleVotes?: Partial<Record<"text" | "background" | "surface" | "border" | "icon" | "action", number>>;
   changed?: boolean;
   primitiveName: string;
   bindings: TokenBinding[];

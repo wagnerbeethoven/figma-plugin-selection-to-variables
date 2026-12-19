@@ -1,4 +1,5 @@
 import { numericPurpose } from "./naming";
+import { roleOf, type RoleVotes } from "./color-role";
 
 /** Where a variable may be picked in Figma. Kept out of code.ts so it can be tested without the Figma API. */
 export function scopesFor(type: string, category = ""): VariableScope[] {
@@ -24,6 +25,19 @@ export function scopesFor(type: string, category = ""): VariableScope[] {
   return ["ALL_SCOPES"];
 }
 
+/**
+ * Scopes for a created variable. A color is usually used in more than one way, so besides the role in its category it also
+ * covers every role that at least a tenth of its uses point to. A role the user chose by hand is used alone.
+ */
+export function scopesForItem(item: { type: string; category?: string; roleVotes?: RoleVotes; roleEdited?: boolean }): VariableScope[] {
+  if (item.type !== "COLOR" || item.roleEdited || !item.roleVotes) return scopesFor(item.type, item.category);
+  const total = Object.values(item.roleVotes).reduce((sum, n) => sum + (n ?? 0), 0);
+  const roles = new Set<string>([roleOf(item.category ?? "")]);
+  for (const [role, n] of Object.entries(item.roleVotes)) if (total && (n ?? 0) / total >= 0.1) roles.add(role);
+  if (roles.size === 1) return scopesFor("COLOR", item.category);
+  return [...new Set([...roles].flatMap(role => scopesFor("COLOR", role)))];
+}
+
 /** "semantic/color/action/button" becomes "var(--semantic-color-action-button)". */
 export function webCodeSyntax(name: string): string {
   const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
@@ -42,8 +56,8 @@ export type VariableMetaTarget = {
  * library consumers see it. Never applied to variables that already existed, so manual edits survive.
  * A failure here must not stop creation, so every step is isolated.
  */
-export function applyNewVariableMeta(variable: VariableMetaTarget, options: { type: string; category?: string; primitive?: boolean }) {
-  try { if (!options.primitive) variable.scopes = scopesFor(options.type, options.category); } catch { /* older files or runtimes */ }
+export function applyNewVariableMeta(variable: VariableMetaTarget, options: { type: string; category?: string; roleVotes?: RoleVotes; roleEdited?: boolean; primitive?: boolean }) {
+  try { if (!options.primitive) variable.scopes = scopesForItem(options); } catch { /* older files or runtimes */ }
   try { if (options.primitive) variable.hiddenFromPublishing = true; } catch { /* ignore */ }
   try { if (typeof variable.setVariableCodeSyntax === "function") variable.setVariableCodeSyntax("WEB", webCodeSyntax(variable.name)); } catch { /* ignore */ }
 }

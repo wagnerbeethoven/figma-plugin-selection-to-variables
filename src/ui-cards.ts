@@ -84,8 +84,16 @@ export function renderPathGroup(groupKey: "colors" | "texts" | "sizes", items: U
   groupCheckboxItems.set(select, items);
   select.checked = items.every(item => item.include); select.indeterminate = !select.checked && items.some(item => item.include);
   select.setAttribute("aria-label", t("select_group", state.locale) + ": " + path);
+  let groupRole: HTMLSelectElement | undefined;
+  if (groupKey === "colors") {
+    groupRole = document.createElement("select"); groupRole.className = "item-role-select group-role-select";
+    groupRole.setAttribute("aria-label", `${t("role_group_set", state.locale)}: ${path}`);
+    const placeholder = document.createElement("option"); placeholder.value = ""; placeholder.textContent = t("role_group_set", state.locale); groupRole.append(placeholder);
+    for (const value of COLOR_ROLES) { const option = document.createElement("option"); option.value = value; option.textContent = t("role_" + value, state.locale); groupRole.append(option); }
+    groupRole.addEventListener("change", () => { const chosen = groupRole!.value as ColorRole; groupRole!.value = ""; if (chosen) applyRole(items, chosen); });
+  }
   select.addEventListener("change", () => { items.forEach(item => item.include = select.checked); syncReviewCheckboxes(); hooks.scheduleImpactPreview(); });
-  const selectLabel = document.createElement("label"); selectLabel.className = "toggle"; selectLabel.append(select, document.createTextNode(t("select_group", state.locale))); body.append(selectLabel);
+  const selectLabel = document.createElement("label"); selectLabel.className = "toggle"; selectLabel.append(select, document.createTextNode(t("select_group", state.locale))); if (groupRole) selectLabel.append(groupRole); body.append(selectLabel);
   let populated = false;
   const populate = () => {
   if (populated) return;
@@ -123,6 +131,25 @@ export function syncReviewCheckboxes() {
     const item = itemCheckboxDrafts.get(input);
     if (item) input.checked = item.include;
   });
+}
+
+/** Gives the colors a role: category, generated name, group visibility. Names stay unique across the review. */
+export function applyRole(items: UiItem[], role: ColorRole) {
+  const taken = new Set(state.items.map(item => item.name));
+  for (const item of items) {
+    if (item.type !== "COLOR") continue;
+    const category = withRole(item.category, role);
+    taken.delete(item.name);
+    let name = renameForCategory(item.name, item.category, category);
+    if (taken.has(name)) { let n = 2; while (taken.has(`${name}-${n}`)) n++; name = `${name}-${n}`; }
+    taken.add(name);
+    item.name = name; item.category = category; item.roleEdited = true;
+    // The card moves to another group; open it so the change stays visible.
+    const parts = name.split("/");
+    for (let depth = 3; depth < parts.length; depth++) { const path = parts.slice(0, depth).join("/"); expandedGroups.add(path); collapsedGroups.delete(path); }
+  }
+  hooks.render();
+  hooks.scheduleImpactPreview();
 }
 
 export function buildItemCard(item: UiItem) {
@@ -198,17 +225,7 @@ export function buildItemCard(item: UiItem) {
       role.append(option);
     }
     role.value = roleOf(item.category);
-    role.addEventListener("change", () => {
-      const category = withRole(item.category, role.value as ColorRole);
-      item.name = renameForCategory(item.name, item.category, category);
-      item.category = category;
-      item.roleEdited = true;
-      // The card moves to another group; open it so the change stays visible.
-      const parts = item.name.split("/");
-      for (let depth = 3; depth < parts.length; depth++) { const path = parts.slice(0, depth).join("/"); expandedGroups.add(path); collapsedGroups.delete(path); }
-      hooks.render();
-      hooks.scheduleImpactPreview();
-    });
+    role.addEventListener("change", () => applyRole([item], role.value as ColorRole));
     const meta = wrapper.querySelector(".item-meta") as HTMLElement;
     meta.insertBefore(role, meta.firstChild);
   }

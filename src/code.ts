@@ -578,7 +578,7 @@ async function createVariables(payload: CreatePayload) {
       value = { type: "VARIABLE_ALIAS", id: root.id };
     }
     let variable = byName.get(entry.name);
-    if (!variable) { variable = figma.variables.createVariable(entry.name, collection, entry.item.type); applyNewVariableMeta(variable, { type: entry.item.type, category: entry.item.category }); byName.set(entry.name, variable); created++; }
+    if (!variable) { variable = figma.variables.createVariable(entry.name, collection, entry.item.type); applyNewVariableMeta(variable, { type: entry.item.type, category: entry.item.category, roleVotes: entry.item.roleVotes, roleEdited: entry.item.roleEdited }); byName.set(entry.name, variable); created++; }
     else if (entry.action === "update") updated++;
     else reused++;
     if (entry.action !== "reuse") variable.setValueForMode(modeId, value);

@@ -5,8 +5,8 @@ import { reconcileReview, matchesSearch } from "../src/review";
 import { buildVariablePlan, resolveAliasValue } from "../src/variable-plan";
 import { CLEANUP_PRESETS, detectPreset } from "../src/presets";
 import { auditToCsv, auditToMarkdown, buildAuditLines, buildAuditReport, consistencyScore } from "../src/audit";
-import { renameForCategory, roleOf, withRole } from "../src/color-role";
-import { applyNewVariableMeta, scopesFor, webCodeSyntax } from "../src/variable-meta";
+import { renameForCategory, roleFromShape, roleOf, suggestRole, withRole } from "../src/color-role";
+import { applyNewVariableMeta, scopesFor, scopesForItem, webCodeSyntax } from "../src/variable-meta";
 import { colorPrimitiveName, colorScaleName, primitiveName, suggestedName, semanticContext, disambiguateTokenNames } from "../src/naming";
 
 import {
@@ -597,4 +597,33 @@ test("color role changes the category, keeps a tone and renames only generated n
   assert.equal(kept[0].category, "text");
   assert.equal(kept[0].name, "semantic/color/text/default");
   assert.equal(kept[0].include, false);
+});
+
+test("a layer's shape points to a role", () => {
+  const shape = { type: "RECTANGLE", field: "fills" as const, width: 300, height: 200, childCount: 0, hasTextChild: false, isRoot: false };
+  assert.equal(roleFromShape({ ...shape, field: "strokes" }), "border");
+  assert.equal(roleFromShape({ ...shape, type: "TEXT" }), "text");
+  assert.equal(roleFromShape({ ...shape, type: "VECTOR", width: 120, height: 120 }), "icon");
+  assert.equal(roleFromShape({ ...shape, width: 24, height: 24 }), "icon");
+  assert.equal(roleFromShape({ ...shape, isRoot: true, childCount: 4 }), "background");
+  assert.equal(roleFromShape({ ...shape, width: 800, height: 600, childCount: 4 }), "background");
+  assert.equal(roleFromShape({ ...shape, width: 160, height: 44, childCount: 1, hasTextChild: true }), "action");
+  assert.equal(roleFromShape({ ...shape, childCount: 5 }), "surface");
+  assert.equal(roleFromShape(shape), "background");
+});
+
+test("a suggestion needs a clear majority that differs from the current role", () => {
+  assert.deepEqual(suggestRole({ text: 8, background: 2 }, "background"), { role: "text", share: 0.8, uses: 8 });
+  assert.equal(suggestRole({ text: 5, background: 5 }, "background"), undefined, "no clear majority");
+  assert.equal(suggestRole({ background: 9 }, "background/danger"), undefined, "already the current role");
+  assert.equal(suggestRole(undefined, "text"), undefined);
+});
+
+test("a color used in several ways is scoped for each of them unless the user chose a role", () => {
+  assert.deepEqual(scopesForItem({ type: "COLOR", category: "background", roleVotes: { background: 6 } }), ["FRAME_FILL", "SHAPE_FILL"]);
+  const mixed = scopesForItem({ type: "COLOR", category: "background", roleVotes: { background: 6, text: 4 } });
+  assert.ok(mixed.includes("FRAME_FILL") && mixed.includes("TEXT_FILL"));
+  assert.ok(!scopesForItem({ type: "COLOR", category: "background", roleVotes: { background: 99, border: 1 } }).includes("STROKE_COLOR"), "a role under a tenth of the uses is ignored");
+  assert.deepEqual(scopesForItem({ type: "COLOR", category: "text", roleEdited: true, roleVotes: { background: 6, text: 4 } }), ["TEXT_FILL"]);
+  assert.deepEqual(scopesForItem({ type: "FLOAT", category: "layout/gap" }), ["GAP"]);
 });

@@ -1,8 +1,9 @@
 import { primitiveName, colorPrimitiveName, colorScaleName, numericPurpose, type NamingMode } from "./naming";
+import type { RoleVotes } from "./color-role";
 import { PlanError } from "./plan-errors";
 import { sanitizeVariableName, buildGridStepName, clusterColors, colorDistance, COMMON_FONT_SIZES, COMMON_RADII, generateGridScale, round, snapToScale, type ColorValue, type GridConfig, type VariableKind } from "./shared";
 
-export type PlannedItem = { id: string; name: string; type: VariableKind; value: unknown; include: boolean; category?: string; primitiveName?: string; occurrences?: number };
+export type PlannedItem = { id: string; name: string; type: VariableKind; value: unknown; include: boolean; category?: string; primitiveName?: string; occurrences?: number; roleVotes?: RoleVotes; roleEdited?: boolean };
 export type VariableSnapshot = { id: string; name: string; type: string; value: unknown };
 export type PrimitiveStyle = "value" | "scale";
 export type PlanOptions = { primitiveStyle?: PrimitiveStyle; namingMode?: NamingMode; colorAliasEnabled?: boolean; colorTolerance?: number; scaleSnap?: boolean; matchExisting?: boolean; gridConfig?: GridConfig };

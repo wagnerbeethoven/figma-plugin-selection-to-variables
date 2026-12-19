@@ -17,6 +17,7 @@ import { buildTokenTree, exportFileInfo, formatTokens, type ExportFormat } from 
 import { type Locale, SUPPORTED_LOCALES, LOCALE_LABELS, t } from "./i18n";
 import { escapeHtml, rgbaToHex } from "./ui-format";
 import { downloadText } from "./ui-dom";
+import { renderRoleSuggestions } from "./ui-roles";
 import { renderPagedTable, renderPreviewEntries, type TableCell } from "./ui-preview";
 import { initAudit, renderAuditReport } from "./ui-audit";
 import { initPresets, syncPresetSelect, syncSegments } from "./ui-presets";
@@ -834,6 +835,7 @@ function render() {
   // ── Colors tab ──
   colorsItemsEl.innerHTML = "";
   if (state.activeTab === "colors" && grouped.colors.length > 0) {
+    renderRoleSuggestions(colorsItemsEl, state.items);
     renderGroupInto("colors", grouped.colors, colorsItemsEl);
   } else {
     colorsItemsEl.innerHTML = `<p class="empty">${t("empty_colors", loc)}</p>`;

@@ -1,5 +1,6 @@
 import { suggestedName, primitiveName, semanticContext, type NamingMode, type TokenBinding } from "./naming";
 import { hasSome, inferRole, round, type VariableKind } from "./shared";
+import { addVote, roleFromShape, type NodeShape, type RoleVotes } from "./color-role";
 import { type RgbaValue, rgbaFromPaint, rgbaLabel, isRgbaValue } from "./value-helpers";
 
 export type NodeEntry = { node: SceneNode; trail: string[] };
@@ -17,6 +18,8 @@ export type RawItem = {
   description: string;
   occurrences: number;
   sources: string[];
+  /** For colors: how many uses point to each role, judged from the layer's shape. */
+  roleVotes?: RoleVotes;
 };
 
 let namingMode: NamingMode = "primitive";
@@ -36,6 +39,16 @@ export function flattenSelection(roots: readonly SceneNode[]): NodeEntry[] {
   return entries;
 }
 
+function shapeOf(node: SceneNode, field: "fills" | "strokes", trail: string[]): NodeShape {
+  const children = "children" in node ? node.children : [];
+  return {
+    type: node.type, field,
+    width: "width" in node ? node.width : 0, height: "height" in node ? node.height : 0,
+    childCount: children.length, hasTextChild: children.some(child => child.type === "TEXT"),
+    isRoot: trail.length === 1,
+  };
+}
+
 export function collectColorItems(node: SceneNode, items: Map<string, RawItem>, trail: string[]) {
   for (const field of ["fills", "strokes"] as const) {
     if (!(field in node)) continue;
@@ -49,7 +62,8 @@ export function collectColorItems(node: SceneNode, items: Map<string, RawItem>, 
       const key = namingMode === "semantic" ? category + ":" + semanticContext(trail).state + ":" + baseKey : baseKey;
       upsertItem(items, key, { id: key, group: "colors", category, type: "COLOR",
         name: suggestedName(namingMode, "COLOR", category, value, trail), primitiveName: primitiveName("COLOR", category, value),
-        bindings: [{ nodeId: node.id, field, paintIndex }], value, description: rgbaLabel(value), occurrences: 1, sources: [trail.join(" > ")] });
+        bindings: [{ nodeId: node.id, field, paintIndex }], value, description: rgbaLabel(value), occurrences: 1, sources: [trail.join(" > ")],
+        roleVotes: addVote({}, roleFromShape(shapeOf(node, field, trail))) });
     });
   }
 }
@@ -262,6 +276,10 @@ export function upsertItem(items: Map<string, RawItem>, key: string, incoming: R
 
   existing.occurrences += 1;
   existing.bindings.push(...incoming.bindings);
+  if (incoming.roleVotes) {
+    existing.roleVotes ??= {};
+    for (const [role, count] of Object.entries(incoming.roleVotes)) addVote(existing.roleVotes, role as keyof RoleVotes, count);
+  }
   const sourceSet = new Set([...existing.sources, ...incoming.sources]);
   existing.sources = [...sourceSet].slice(0, 8);
 }
