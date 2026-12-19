@@ -22,7 +22,7 @@ import { initAudit, renderAuditReport } from "./ui-audit";
 import { initPresets, syncPresetSelect, syncSegments } from "./ui-presets";
 import { initAbout, renderHowToUse, renderWhatsNew, syncAboutDate } from "./ui-about";
 import { buildColorStyleCard, buildEffectStyleCard, buildTextStyleCard, groupItemsByType, hooks, renderGroupInto, renderPagedList, syncReviewCheckboxes } from "./ui-cards";
-import { computeAliasPreview, getColorTolerance, getPlanOptions, snappedValue } from "./ui-options";
+import { computeAliasPreview, getColorTolerance, getGridConfig, getPlanOptions, snappedValue } from "./ui-options";
 import { clusterColors, type ColorValue, type SnapMode } from "./shared";
 
 declare const PLUGIN_VERSION: string;
@@ -751,8 +751,20 @@ syncSegments();
 syncStepUI();
 
 // ── Render ────────────────────────────────────────────────────────────────────
-function render() {
+/** The report only depends on the scanned values, what is included, the cleanup options and the language, so search, tab and filter changes skip it. */
+let lastAudit: { items: unknown; styles: unknown; key: string } | null = null;
+function renderAuditIfChanged() {
+  const key = [
+    state.locale, getColorTolerance(), scaleSnapEl.checked, JSON.stringify(getGridConfig()), state.items.length, state.colorStyles.length,
+    state.items.map(item => (item.include ? "1" : "0")).join(""),
+  ].join("|");
+  if (lastAudit && lastAudit.items === state.items && lastAudit.styles === state.colorStyles && lastAudit.key === key) return;
+  lastAudit = { items: state.items, styles: state.colorStyles, key };
   renderAuditReport(hasResults(), projectedScore);
+}
+
+function render() {
+  renderAuditIfChanged();
   if (review.searchTimer !== undefined) window.clearTimeout(review.searchTimer);
   review.searchTimer = undefined;
   renderTextStyleDiagnostics();
