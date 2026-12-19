@@ -1,10 +1,22 @@
+# Dependencies and build output
 node_modules
 dist
 .tmp-tests
-.claude/settings.local.json
+
+# Everything that is not plugin code
+video/
+docs/
+.*/
+!.github/
 claude-conta2.cmd
-.code-review-graph
+
+# Logs and OS files
 *.log
 *.tmp
 Thumbs.db
 .DS_Store
+
+# Media
+*.mp4
+*.mov
+*.webm
