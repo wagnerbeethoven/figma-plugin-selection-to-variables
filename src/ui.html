@@ -1047,6 +1047,17 @@
 
         <!-- Step 1: Configure & Scan -->
         <div class="step-panel" data-step="1" data-active="true" id="stepPanel1">
+          <div class="scan-cta">
+            <p data-i18n="scan_cta_desc">Select Groups, Frames, or Sections in Figma, then scan to extract tokens.</p>
+            <button class="btn-primary" data-loading="false" id="scanButton" style="width:auto;padding:8px 20px;">Scan selection</button>
+            <button class="btn-ghost" id="scanPageButton" data-i18n="btn_scan_page" style="width:auto;">Scan whole page</button>
+          </div>
+          <div class="status-bar">
+            <span class="status-dot" data-state="idle" id="statusDot" aria-hidden="true"></span>
+            <span id="statusText" aria-live="polite" aria-atomic="true">Ready</span>
+          </div>
+          <p class="summary-text" id="summary"></p>
+
           <div class="row-2">
             <div class="field">
               <label class="field-label" for="collectionSelect" data-i18n="field_collection">Collection</label>
@@ -1079,38 +1090,8 @@
             <span data-i18n="toggle_auto_scan">Auto-refresh on selection change</span>
           </label>
 
-          <label class="toggle">
-            <input id="gridEnabled" type="checkbox" />
-            <span data-i18n="toggle_grid_enabled">Snap sizes to a spacing grid</span>
-          </label>
-
-          <div class="row-2 hidden" id="gridConfigRow">
-            <div class="field">
-              <label class="field-label" for="gridSnapModeSelect" data-i18n="field_snap_mode">Snap mode</label>
-              <select id="gridSnapModeSelect">
-                <option value="grid" data-i18n="option_snap_grid">Grid steps</option>
-                <option value="exact" data-i18n="option_snap_exact">Exact values</option>
-              </select>
-            </div>
-            <div class="field" id="gridBaseUnitField">
-              <label class="field-label" for="gridBaseUnitSelect" data-i18n="field_grid_base">Base unit</label>
-              <select id="gridBaseUnitSelect">
-                <option value="4">4</option>
-                <option value="8" selected>8</option>
-                <option value="10">10</option>
-                <option value="__custom__" data-i18n="option_grid_base_custom">Custom…</option>
-              </select>
-              <input class="hidden" id="gridCustomSteps" data-i18n-aria-label="placeholder_grid_custom" aria-label="gridCustomSteps" data-i18n-placeholder="placeholder_grid_custom" placeholder="4, 8, 12, 16, 24" />
-            </div>
-          </div>
-
-          <label class="toggle">
-            <input id="colorAliasEnabled" type="checkbox" />
-            <span data-i18n="toggle_color_alias">Alias colors to palette roots</span>
-          </label>
-
           <details id="advancedOptions" class="audit-report">
-            <summary data-i18n="advanced_options">Advanced: merge similar colors, snap scales, reuse variables</summary>
+            <summary data-i18n="advanced_options">Advanced: grid, aliases, merge similar colors, snap scales, reuse variables</summary>
 
           <div class="field">
             <label class="field-label" for="cleanupPreset" data-i18n="field_preset">Preset</label>
@@ -1144,20 +1125,37 @@
             </select>
             <p class="summary-text" id="colorToleranceHelp" data-i18n="help_color_tolerance">Similar colors alias to the most used one. Applying changes the layers' color slightly.</p>
           </div>
+
+          <label class="toggle">
+            <input id="gridEnabled" type="checkbox" />
+            <span data-i18n="toggle_grid_enabled">Snap sizes to a spacing grid</span>
+          </label>
+
+          <div class="row-2 hidden" id="gridConfigRow">
+            <div class="field">
+              <label class="field-label" for="gridSnapModeSelect" data-i18n="field_snap_mode">Snap mode</label>
+              <select id="gridSnapModeSelect">
+                <option value="grid" data-i18n="option_snap_grid">Grid steps</option>
+                <option value="exact" data-i18n="option_snap_exact">Exact values</option>
+              </select>
+            </div>
+            <div class="field" id="gridBaseUnitField">
+              <label class="field-label" for="gridBaseUnitSelect" data-i18n="field_grid_base">Base unit</label>
+              <select id="gridBaseUnitSelect">
+                <option value="4">4</option>
+                <option value="8" selected>8</option>
+                <option value="10">10</option>
+                <option value="__custom__" data-i18n="option_grid_base_custom">Custom…</option>
+              </select>
+              <input class="hidden" id="gridCustomSteps" data-i18n-aria-label="placeholder_grid_custom" aria-label="gridCustomSteps" data-i18n-placeholder="placeholder_grid_custom" placeholder="4, 8, 12, 16, 24" />
+            </div>
+          </div>
+
+          <label class="toggle">
+            <input id="colorAliasEnabled" type="checkbox" />
+            <span data-i18n="toggle_color_alias">Alias colors to palette roots</span>
+          </label>
           </details>
-
-          <div class="status-bar">
-            <span class="status-dot" data-state="idle" id="statusDot" aria-hidden="true"></span>
-            <span id="statusText" aria-live="polite" aria-atomic="true">Ready</span>
-          </div>
-
-          <div class="scan-cta">
-            <p data-i18n="scan_cta_desc">Select Groups, Frames, or Sections in Figma, then scan to extract tokens.</p>
-            <button class="btn-primary" data-loading="false" id="scanButton" style="width:auto;padding:8px 20px;">Scan selection</button>
-            <button class="btn-ghost" id="scanPageButton" data-i18n="btn_scan_page" style="width:auto;">Scan whole page</button>
-          </div>
-
-          <p class="summary-text" id="summary"></p>
         </div>
 
         <!-- Step 2: Review -->
@@ -1247,6 +1245,7 @@
             </label>
           </div>
 
+          <p class="field-label" data-i18n="export_title" style="margin:12px 0 4px;padding-top:8px;border-top:1px solid var(--figma-color-border);">Export tokens to a file</p>
           <div class="export-row" style="display:flex;gap:8px;align-items:center;">
             <label class="field-label" for="exportFormat" data-i18n="field_export_format" style="margin:0;">Format</label>
             <select id="exportFormat" style="width:auto;">

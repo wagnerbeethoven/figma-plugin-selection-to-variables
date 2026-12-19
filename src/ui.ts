@@ -1635,7 +1635,7 @@ function applyPrefs(prefs: Partial<UiPrefs>) {
   if (typeof prefs.colorTolerance === "string" && Array.from(colorToleranceEl.options).some(o => o.value === prefs.colorTolerance)) colorToleranceEl.value = prefs.colorTolerance;
   syncPresetSelect();
   // Keep Advanced closed by default, but open it when a saved choice is active so it is never hidden.
-  if (matchExistingEl.checked || scaleSnapEl.checked || Number(colorToleranceEl.value) > 0) advancedOptionsEl.open = true;
+  if (matchExistingEl.checked || scaleSnapEl.checked || gridEnabledEl.checked || colorAliasEnabledEl.checked || Number(colorToleranceEl.value) > 0) advancedOptionsEl.open = true;
   updateGridConfigVisibility();
   updateGridBaseUnitVisibility();
   updateGridCustomStepsVisibility();
