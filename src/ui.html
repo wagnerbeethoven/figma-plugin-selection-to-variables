@@ -437,8 +437,8 @@
 
       .field-label {
         font-size: 12px;
-        font-weight: 500;
-        color: var(--figma-color-text-secondary);
+        font-weight: 600;
+        color: var(--figma-color-text);
       }
 
       input,
@@ -577,7 +577,8 @@
         align-items: center;
         gap: 8px;
         font-size: 12px;
-        color: var(--figma-color-text-secondary);
+        font-weight: 500;
+        color: var(--figma-color-text);
         cursor: pointer;
         user-select: none;
       }
@@ -880,6 +881,8 @@
 
       /* Help text belongs to the control above it; sections stay further apart. */
       .toggle + .summary-text, .field + .summary-text { margin-top: -10px; }
+      /* Help text: smaller, lighter and quieter than the labels it explains. */
+      .toggle + .summary-text, .field > .summary-text { font-size: 11px; font-weight: 400; line-height: 1.5; color: var(--figma-color-text-tertiary, var(--figma-color-text-secondary)); }
       .toggle + .summary-text { padding-inline-start: 24px; }
       details.audit-report { padding-block: 4px; }
       details.audit-report > summary { padding-block: 4px; cursor: pointer; font-weight: 500; color: var(--figma-color-text); }
