@@ -1,6 +1,6 @@
+import type { NodeEntry } from "./scan-items";
 /** Second mode (for example Dark): copies values from matching frames into the variables bound on the base frames. */
 type ModeValue = RGB | number;
-export type NodeEntry = { node: SceneNode; trail: string[] };
 export type ModeResult = { updated: number; conflicts: number; skipped: number; variables: number; error?: string };
 
 /** Pairs the stored base frames with the current selection (same order, same layer type and name) and writes the second frame's values into one mode of the variables bound on the base layers. */
