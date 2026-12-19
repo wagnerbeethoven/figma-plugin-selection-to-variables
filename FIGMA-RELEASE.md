@@ -21,6 +21,8 @@ Scan the selection or the whole page, then read a consistency report: a 0-100 sc
 
 Cleanup presets (Conservative, Cleanup, Aggressive) set the options together; the Advanced block exposes each one: spacing grid, color aliases, binding to existing variables with the same value, snapping font sizes and radii to a standard scale, and merging near-identical colors.
 
+New variables get scopes that match their use (a text color only appears in text fill pickers), a web code syntax such as `var(--semantic-color-text-primary)`, and primitives are hidden from publishing so library users pick the semantic layer. Primitive colors can be named by value (`blue/300-3b82f6`) or by scale (`blue/300`). In the review, each color has a role (Text, Background, Surface, Border, Icon, Action); the plugin suggests roles from how each color is used and you confirm them one group at a time.
+
 Optionally merge near-identical colors: similar shades alias to the most used one (variables only; styles keep their values). Applying then changes layer colors slightly.
 
 Review lists are paginated for large selections. Names and inclusion choices are preserved across matching rescans, and changed values are flagged for review.
@@ -37,14 +39,16 @@ Version 1.4.0
 - Added export to DTCG / Style Dictionary, CSS variables and Tailwind config, plus an undo for the last application to layers.
 - Added whole-page scan, cleanup presets, a consistency score with Markdown/CSV export and a table of affected variables.
 - Added a consistency report, optional snapping of font sizes and radii to a standard scale, and binding to existing variables with the same value.
-- Added a second-mode workflow (for example Dark) from matching frames.
+- Added a second-mode workflow (for example Dark) from matching frames; it aliases primitives instead of holding raw values.
+- New variables get scopes, a web code syntax and hidden primitives. Added optional scale naming for primitive colors.
+- Added color roles in the review, with suggestions from layer shape and batch apply per group.
 - Added creation validation, retryable previews and persistent application results.
 - Improved the Design Guide with section choices, final spacing values, full token paths and primitive references.
 - Added translated documentation, generation progress and unavailable-font warnings.
 - Improved startup/scan recovery, keyboard focus, partial group selection and theme contrast.
 - New sessions start with Selection Variables / Base, with editable destinations.
 
-Existing variables are not automatically renamed or migrated; reuse now matches names in the chosen collection rather than merging different roles by equal value.
+Existing variables are never changed by the new scopes, code syntax or visibility settings, and are not automatically renamed or migrated (switching primitive color names from value to scale creates new variables); reuse now matches names in the chosen collection rather than merging different roles by equal value.
 
 ## Publication status
 

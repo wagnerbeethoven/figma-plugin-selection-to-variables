@@ -16,6 +16,8 @@ export function renderWhatsNew(locale: Locale) {
     "release_cleanup",
     "release_report",
     "release_undo_mode",
+    "release_structure",
+    "release_roles",
     "release_naming",
     "release_review",
     "release_preview",
