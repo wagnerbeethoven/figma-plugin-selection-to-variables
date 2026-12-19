@@ -10,6 +10,9 @@ export const LOCALE_LABELS: Record<Locale, string> = {
 
 const messages: Record<Locale, Record<string, string>> = {
   en: {
+    release_cleanup: "Cleanup tools: merge near-identical colors, snap font sizes and radii, bind to existing variables, presets and whole-page scan.",
+    release_report: "Consistency report with a 0-100 score and Markdown/CSV export; affected variables shown as a table.",
+    release_undo_mode: "Undo for the last application, a second mode (for example Dark) from matching frames, and export to DTCG, CSS and Tailwind.",
     release_naming: "Primitive and semantic naming with shared primitive references.",
     release_review: "Search tokens and styles; paginated review preserves edits and inclusion.",
     release_preview: "Creation preview validates names, values and conflicts, with a retry action.",
@@ -132,7 +135,7 @@ const messages: Record<Locale, Record<string, string>> = {
     backend_mode_done: "Mode values written: {updated} value(s), {conflicts} conflict(s).",
     toggle_match_existing: "Bind to existing variables with the same value",
     help_match_existing: "Searches every collection in this file. Matching variables are bound instead of creating new ones. Strings are never matched.",
-    preview_linked: "{link} will bind to variables that already exist.",
+    preview_linked: "Bound to variables that already exist: {link}.",
     preview_link: "Existing",
     toggle_scale_snap: "Snap font sizes and radii to a standard scale",
     help_scale_snap: "Values like 15px become 14px. Applying changes the layers' sizes.",
@@ -301,6 +304,9 @@ const messages: Record<Locale, Record<string, string>> = {
   },
 
   "pt-BR": {
+    release_cleanup: "Ferramentas de limpeza: unir cores quase idênticas, ajustar fontes e raios, vincular a variáveis existentes, presets e escaneamento da página inteira.",
+    release_report: "Relatório de consistência com nota 0-100 e exportação em Markdown/CSV; variáveis afetadas em tabela.",
+    release_undo_mode: "Desfazer a última aplicação, segundo modo (por exemplo Dark) a partir de frames equivalentes e exportação para DTCG, CSS e Tailwind.",
     release_naming: "Nomes primitivos e semânticos com referências a primitivos compartilhados.",
     release_review: "Busca de tokens e estilos; revisão paginada preserva edições e inclusão.",
     release_preview: "Prévia de criação valida nomes, valores e conflitos, com ação para repetir.",
@@ -419,7 +425,7 @@ const messages: Record<Locale, Record<string, string>> = {
     backend_mode_done: "Valores do modo gravados: {updated}, {conflicts} conflito(s).",
     toggle_match_existing: "Vincular a variáveis existentes com o mesmo valor",
     help_match_existing: "Procura em todas as coleções do arquivo. Variáveis iguais são vinculadas em vez de criar novas. Textos nunca são comparados.",
-    preview_linked: "{link} serão vinculadas a variáveis que já existem.",
+    preview_linked: "Vinculadas a variáveis que já existem: {link}.",
     preview_link: "Existente",
     toggle_scale_snap: "Ajustar tamanhos de fonte e raios a uma escala padrão",
     help_scale_snap: "Valores como 15px viram 14px. Ao aplicar, o tamanho das camadas muda.",
@@ -569,6 +575,9 @@ const messages: Record<Locale, Record<string, string>> = {
   },
 
   es: {
+    release_cleanup: "Herramientas de limpieza: unir colores casi idénticos, ajustar fuentes y radios, vincular a variables existentes, ajustes predefinidos y escaneo de toda la página.",
+    release_report: "Informe de consistencia con puntuación 0-100 y exportación a Markdown/CSV; variables afectadas en una tabla.",
+    release_undo_mode: "Deshacer la última aplicación, segundo modo (por ejemplo Dark) desde frames equivalentes y exportación a DTCG, CSS y Tailwind.",
     release_naming: "Nombres primitivos y semánticos con referencias a primitivos compartidos.",
     release_review: "Búsqueda de tokens y estilos; la revisión paginada conserva cambios y selección.",
     release_preview: "Vista previa de creación con validación de nombres, valores y conflictos y acción para reintentar.",
@@ -687,7 +696,7 @@ const messages: Record<Locale, Record<string, string>> = {
     backend_mode_done: "Valores del modo escritos: {updated}, {conflicts} conflicto(s).",
     toggle_match_existing: "Vincular a variables existentes con el mismo valor",
     help_match_existing: "Busca en todas las colecciones del archivo. Las variables iguales se vinculan en lugar de crear nuevas. Los textos nunca se comparan.",
-    preview_linked: "{link} se vincularán a variables que ya existen.",
+    preview_linked: "Vinculadas a variables que ya existen: {link}.",
     preview_link: "Existente",
     toggle_scale_snap: "Ajustar tamaños de fuente y radios a una escala estándar",
     help_scale_snap: "Valores como 15px pasan a 14px. Al aplicar, cambia el tamaño de las capas.",

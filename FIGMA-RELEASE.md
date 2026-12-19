@@ -17,6 +17,10 @@ What you can do:
 
 The creation preview checks names, values, types and primitive conflicts before creating variables. The design guide lets you choose sections and shows final spacing values, full token names and primitive references, with generation progress and font warnings.
 
+Scan the selection or the whole page, then read a consistency report: a 0-100 score, the score expected after your chosen cleanup, colors that would merge, font sizes and spacing off the usual scale, and near-duplicate color styles. Copy the report as Markdown or download it as CSV.
+
+Cleanup presets (Conservative, Cleanup, Aggressive) set the options together; the Advanced block exposes each one: spacing grid, color aliases, binding to existing variables with the same value, snapping font sizes and radii to a standard scale, and merging near-identical colors.
+
 Optionally merge near-identical colors: similar shades alias to the most used one (variables only; styles keep their values). Applying then changes layer colors slightly.
 
 Review lists are paginated for large selections. Names and inclusion choices are preserved across matching rescans, and changed values are flagged for review.
@@ -31,6 +35,7 @@ Version 1.4.0
 - Added token/style search and paginated review that preserves edits and inclusion.
 - Added optional merging of near-identical colors (Off/Low/Medium/High) and a preview of how many layers will be bound.
 - Added export to DTCG / Style Dictionary, CSS variables and Tailwind config, plus an undo for the last application to layers.
+- Added whole-page scan, cleanup presets, a consistency score with Markdown/CSV export and a table of affected variables.
 - Added a consistency report, optional snapping of font sizes and radii to a standard scale, and binding to existing variables with the same value.
 - Added a second-mode workflow (for example Dark) from matching frames.
 - Added creation validation, retryable previews and persistent application results.

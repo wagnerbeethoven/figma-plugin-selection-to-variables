@@ -5,7 +5,7 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
-## [1.4.0] — 2026-10-10
+## [1.4.0] — 2026-12-19
 
 ### Fixed
 
@@ -31,6 +31,7 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - "See affected variables" is now a table (status, variable, points to) with status pills instead of a text list.
 - All collapsible blocks share one card style with a chevron, matching the footer sections.
 - Buttons in the content area have an outline; the two scan buttons share one row; the status bar shows "Ready" in the chosen language at startup; target cards show how many items each will create; the undo action appears as a notice with the number of applied layers.
+- The consistency report shows its score in the title, hides empty categories and fixes "()" for empty lists; the in-app "What's new" lists the new features.
 - Consistency report also shows the score expected after applying the current options.
 - The merge, scale-snap and bind-to-existing options now sit in a collapsible "Advanced" block that opens by itself when one of them is active.
 - Export formats: JSON (default), DTCG / Style Dictionary, CSS custom properties and Tailwind config.

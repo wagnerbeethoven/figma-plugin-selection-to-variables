@@ -1098,6 +1098,9 @@ syncAboutDate(state.locale);
 function renderWhatsNew(locale: Locale) {
   whatsNewSummaryEl.textContent = t("whats_new_title", locale, { version: PLUGIN_VERSION });
   const items = [
+    "release_cleanup",
+    "release_report",
+    "release_undo_mode",
     "release_naming",
     "release_review",
     "release_preview",
@@ -1170,6 +1173,8 @@ syncStepUI();
 // ── Render ────────────────────────────────────────────────────────────────────
 function renderAuditReport() {
   const body = document.getElementById("auditBody")!;
+  const auditSummaryEl = document.getElementById("auditSummary")!;
+  auditSummaryEl.textContent = t("audit_title", state.locale);
   body.replaceChildren();
   auditSnapshot = null;
   auditCopyButtonEl.disabled = auditCsvButtonEl.disabled = true;
@@ -1179,16 +1184,23 @@ function renderAuditReport() {
   const score = consistencyScore(report);
   const projected = projectedScore();
   const list = (values: number[]) => values.slice(0, 8).join(", ") + (values.length > 8 ? "…" : "");
+  const noEmptyList = (text: string) => text.replace(/\s*\(\)/, "");
+  const scoreLine = score === null ? [] : [t("audit_score", loc, { score })];
   const lines = [
-    ...(score === null ? [] : [t("audit_score", loc, { score })]),
+    ...scoreLine,
     ...(score !== null && projected !== null && projected !== score ? [t("audit_score_projected", loc, { score: projected })] : []),
-    t("audit_colors", loc, report.colors),
-    t("audit_font_sizes", loc, { unique: report.fontSizes.unique, off: report.fontSizes.offScale.length, list: list(report.fontSizes.offScale) }),
-    t("audit_spacing", loc, { unique: report.spacing.unique, off: report.spacing.offGrid.length, list: list(report.spacing.offGrid) }),
-    t("audit_radii", loc, report.radii),
+    ...(report.colors.unique > 0 ? [t("audit_colors", loc, report.colors)] : []),
+    ...(report.fontSizes.unique > 0 ? [noEmptyList(t("audit_font_sizes", loc, { unique: report.fontSizes.unique, off: report.fontSizes.offScale.length, list: list(report.fontSizes.offScale) }))] : []),
+    ...(report.spacing.unique > 0 ? [noEmptyList(t("audit_spacing", loc, { unique: report.spacing.unique, off: report.spacing.offGrid.length, list: list(report.spacing.offGrid) }))] : []),
+    ...(report.radii.unique > 0 ? [t("audit_radii", loc, report.radii)] : []),
     ...(report.colorStyles.nearDuplicates ? [t("audit_color_styles", loc, report.colorStyles)] : []),
   ];
-  for (const text of lines) { const p = document.createElement("p"); p.className = "summary-text"; p.textContent = text; body.append(p); }
+  lines.forEach((text, index) => {
+    const p = document.createElement("p");
+    p.className = index === 0 && score !== null ? "summary-text audit-score" : "summary-text";
+    p.textContent = text; body.append(p);
+  });
+  auditSummaryEl.textContent = score === null ? t("audit_title", loc) : `${t("audit_title", loc)} · ${score}/100`;
   auditSnapshot = { report, score, markdown: auditToMarkdown(t("audit_title", loc), lines) };
   auditCopyButtonEl.disabled = auditCsvButtonEl.disabled = false;
 }

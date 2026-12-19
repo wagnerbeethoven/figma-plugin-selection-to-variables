@@ -905,6 +905,8 @@
       .target-count { margin-inline-start: auto; font-size: 11px; color: var(--figma-color-text-secondary); font-variant-numeric: tabular-nums; }
       .undo-notice { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; padding: 8px 12px; border: 1px solid var(--figma-color-border); border-radius: 6px; background: var(--figma-color-bg-secondary); font-size: 12px; color: var(--figma-color-text-secondary); }
 
+      .audit-score { font-size: 14px; font-weight: 600; color: var(--figma-color-text); }
+
       .review-toolbar { display: grid; gap: 8px; }
       .review-search-row { display: flex; align-items: center; gap: 8px 16px; flex-wrap: wrap; }
       .review-search-row input[type="search"] { flex: 1 1 160px; width: auto; min-width: 0; }
@@ -1222,7 +1224,7 @@
         <!-- Step 2: Review -->
         <div class="step-panel step-panel--review" data-step="2" id="stepPanel2">
           <details id="auditReport" class="disclosure">
-            <summary data-i18n="audit_title">Consistency report</summary>
+            <summary id="auditSummary" data-i18n="audit_title">Consistency report</summary>
             <div id="auditBody"></div>
             <div class="review-bulk">
               <button class="btn-ghost" id="auditCopyButton" data-i18n="audit_copy" style="width:auto;">Copy as Markdown</button>

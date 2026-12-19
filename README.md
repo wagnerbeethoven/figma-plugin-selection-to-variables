@@ -2,9 +2,9 @@
 
 ![Selection to Variables preview](assets/img/thumbnail.png)
 
-Selection to Variables is a Figma plugin for turning raw selection data into reusable design assets.
+Selection to Variables is a Figma plugin that turns values already used in a design (colors, type, spacing, radii, effects) into variables, styles and design tokens, and shows how consistent those values are.
 
-It scans selected layers, detects token candidates, exports JSON, creates variables, and generates reusable text, color, and effect styles.
+It scans the selection or the whole page, detects token candidates, merges near-identical ones, creates variables and styles, binds them back to the layers (with undo), and exports tokens as JSON, DTCG, CSS or Tailwind.
 
 Current package version: `1.4.0`. See [release notes](CHANGELOG.md) and
 [Figma Community publication text](FIGMA-RELEASE.md).
@@ -22,7 +22,12 @@ It can:
 - create or reuse variables
 - create or reuse text, color, and effect styles
 - apply variables and styles back to the current selection
-- export reviewed tokens as JSON
+- scan the current selection or the whole page
+- merge near-identical colors, snap font sizes and radii to a standard scale, and bind to existing variables with the same value
+- report how consistent the scanned values are (score, off-scale values, near-duplicate styles) and export that report as Markdown or CSV
+- write a second mode (for example Dark) from matching frames
+- undo the last application to layers
+- export reviewed tokens as JSON, DTCG / Style Dictionary, CSS variables or Tailwind config
 
 ## Features
 
@@ -31,7 +36,12 @@ It can:
 - Color style creation and reuse
 - Effect style creation and reuse
 - Variable-aware style generation when compatible variables already exist
-- JSON export for reviewed tokens
+- Export as JSON, DTCG / Style Dictionary, CSS variables or Tailwind config
+- Consistency report with a 0-100 score, projected score, Markdown/CSV export
+- Cleanup presets (Conservative, Cleanup, Aggressive) and an Advanced block with the individual options
+- Undo for the last application to layers
+- Second mode (for example Dark) written from matching frames
+- Interface in English, Brazilian Portuguese and Spanish
 - Automatic repeated-token detection
 - Semantic grouping for scanned values
 - Optional auto-refresh when the selection changes
@@ -39,15 +49,13 @@ It can:
 
 ## How It Works
 
-1. Select one or more `Groups`, `Frames`, or `Sections`
-2. Click `Read selection`
-3. Review:
-   - `Selection tokens`
-   - `Text styles`
-   - `Color styles`
-   - `Effect styles`
-4. Choose which outputs you want to generate
-5. Use `Create`, `Create and apply`, or `Export JSON`
+1. Configure (step 1): choose the collection, mode and naming. Open **Advanced** for the preset, color merge level, scale snap, grid, aliases and binding to existing variables.
+2. Select one or more `Groups`, `Frames`, or `Sections` and click **Scan selection**, or click **Scan whole page**.
+3. Review (step 2): read the consistency report, then check the tabs (colors, typography, sizes, effects). Search, filter repeated tokens, rename, and use Select all / Select none for the active tab.
+4. Create (step 3): pick the outputs (variables, text, color and effect styles), check **See affected variables**, then use `Create`, `Create and apply`, or export a file. After applying, **Undo** restores the layers.
+5. Optional (step 4): generate Design Guide frames in the canvas.
+
+Merging colors, scale snap and grid snapping change layer values when applied; the preview shows how many properties and layers are affected. Color styles are not merged automatically.
 
 ## Variable naming and grouping
 
@@ -90,6 +98,10 @@ in the creation step with counts and application failures by layer and property.
 
 ## What's new in 1.4.0
 
+- Consistency report (score, off-scale values, near-duplicate color styles) with Markdown and CSV export.
+- Merge near-identical colors (Off/Low/Medium/High), scale snap, bind to existing variables, presets and whole-page scan.
+- Undo for the last application, second mode from matching frames, and export to DTCG, CSS and Tailwind.
+- Reorganized layout: scan first, Advanced block, review toolbar with bulk selection, table of affected variables.
 - Primitive and semantic naming, with shared primitive references.
 - Search and pagination: 50 token/style cards per page and 100 preview rows.
 - Read-only creation preflight, preview recovery and persistent operation results.
@@ -163,7 +175,13 @@ npx tsc --noEmit
 
 ## Project Structure
 
-- `src/code.ts` - plugin logic
+- `src/code.ts` - plugin logic (scan, creation, application, second mode)
+- `src/variable-plan.ts` - pure preflight plan shared by preview and creation
+- `src/design-guide.ts` - Design Guide generator
+- `src/undo-journal.ts` - snapshots and restore for the undo action
+- `src/audit.ts` - consistency report, score, CSV and Markdown
+- `src/presets.ts` - cleanup presets
+- `src/export-tokens.ts` - JSON, DTCG, CSS and Tailwind output
 - `src/ui.html` - UI template
 - `src/ui.ts` - UI behavior
 - `tests/` - test files
@@ -173,7 +191,7 @@ npx tsc --noEmit
 ## Notes
 
 - The plugin reuses existing collections, modes, variables, and styles when names match
-- JSON export is generated from token names and builds a nested token tree
+- Exports are generated from token names and build a nested token tree
 - The UI supports reviewing and renaming tokens and styles before creation
 - License: `MIT`
 
@@ -186,8 +204,8 @@ Before publishing or sharing a release:
 - Run `npm run build`
 - Confirm `manifest.json` points to the correct build files
 - Reload the plugin in Figma and validate:
-  - `Read selection`
-  - `Export JSON`
+  - `Scan selection` and `Scan whole page`
+  - `Export` in every format
   - `Create`
   - `Create and apply`
 - Verify variables, text styles, color styles, and effect styles are being created correctly
@@ -195,4 +213,4 @@ Before publishing or sharing a release:
 
 ## Status
 
-The project is in a strong working state and ready for continued refinement or public packaging.
+Automated checks pass (unit, backend and UI-flow tests with a Figma mock). Behavior inside Figma itself, in particular Create and apply, Undo, the second mode and the whole-page scan on large files, still needs manual validation before publishing.
