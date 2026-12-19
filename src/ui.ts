@@ -410,7 +410,21 @@ function reviewScope(): Array<{ include: boolean }> {
   }
 }
 
+function updateTargetCounts() {
+  const counts: Record<string, number> = {
+    variables: state.items.filter(i => i.include).length,
+    "text-styles": state.textStyles.filter(i => i.include).length,
+    "color-styles": state.colorStyles.filter(i => i.include).length,
+    "effect-styles": state.effectStyles.filter(i => i.include).length,
+  };
+  document.querySelectorAll<HTMLElement>("[data-count-for]").forEach(el => {
+    const n = counts[el.dataset.countFor ?? ""] ?? 0;
+    el.textContent = n > 0 ? String(n) : "";
+  });
+}
+
 function updateReviewCount() {
+  updateTargetCounts();
   const scope = reviewScope();
   reviewCountEl.textContent = scope.length === 0 ? "" : t("review_included", state.locale, { included: scope.filter(i => i.include).length, total: scope.length });
   selectAllVisibleEl.disabled = selectNoneVisibleEl.disabled = scope.length === 0;
@@ -847,13 +861,15 @@ window.addEventListener("message", (event: MessageEvent) => {
     return;
   }
   if (message.type === "journal-state") {
-    document.getElementById("undoApplyButton")?.remove();
+    document.getElementById("undoApplyNotice")?.remove();
     if (message.count > 0) {
       const undo = document.createElement("button");
       undo.id = "undoApplyButton"; undo.className = "btn-ghost"; undo.style.width = "auto";
       undo.textContent = t("btn_undo_apply", state.locale, { count: message.count });
       undo.addEventListener("click", () => { undo.disabled = true; sendPluginMessage({ type: "undo-application" }); });
-      resultEl.append(undo);
+      const notice = document.createElement("div"); notice.className = "undo-notice"; notice.id = "undoApplyNotice";
+      const text = document.createElement("span"); text.textContent = t("undo_notice", state.locale, { count: message.count });
+      notice.append(text, undo); resultEl.append(notice);
     }
     return;
   }
@@ -1146,6 +1162,7 @@ renderHowToUse(state.locale);
 renderCollectionOptions();
 sendPluginMessage({ type: "load-prefs" });
 syncWindowToggleLabel();
+statusTextEl.textContent = t("status_ready", state.locale);
 syncCreateActions();
 syncSegments();
 syncStepUI();

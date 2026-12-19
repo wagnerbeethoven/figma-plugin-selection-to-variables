@@ -896,6 +896,15 @@
       .status-pill[data-action="create"], .status-pill[data-action="link"] { background: var(--plugin-accent-subtle); color: var(--plugin-accent); border-color: transparent; }
       .status-pill[data-action="update"] { background: var(--badge-alias-bg); color: var(--badge-alias-fg); border-color: transparent; }
 
+      /* Buttons inside the content area get an outline so they read as buttons, not as text. */
+      .content .btn-ghost { border-color: var(--figma-color-border); color: var(--figma-color-text); }
+      .content .btn-ghost:hover:not(:disabled) { border-color: var(--figma-color-border); }
+      .content .btn-ghost:disabled { color: var(--figma-color-text-secondary); opacity: 0.6; }
+      .scan-cta { padding: 14px 16px; gap: 8px; }
+      .scan-cta-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+      .target-count { margin-inline-start: auto; font-size: 11px; color: var(--figma-color-text-secondary); font-variant-numeric: tabular-nums; }
+      .undo-notice { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; padding: 8px 12px; border: 1px solid var(--figma-color-border); border-radius: 6px; background: var(--figma-color-bg-secondary); font-size: 12px; color: var(--figma-color-text-secondary); }
+
       .review-toolbar { display: grid; gap: 8px; }
       .review-search-row { display: flex; align-items: center; gap: 8px 16px; flex-wrap: wrap; }
       .review-search-row input[type="search"] { flex: 1 1 160px; width: auto; min-width: 0; }
@@ -1087,8 +1096,10 @@
         <div class="step-panel" data-step="1" data-active="true" id="stepPanel1">
           <div class="scan-cta">
             <p data-i18n="scan_cta_desc">Select Groups, Frames, or Sections in Figma, then scan to extract tokens.</p>
-            <button class="btn-primary" data-loading="false" id="scanButton" style="width:auto;padding:8px 20px;">Scan selection</button>
-            <button class="btn-ghost" id="scanPageButton" data-i18n="btn_scan_page" style="width:auto;">Scan whole page</button>
+            <div class="scan-cta-actions">
+              <button class="btn-primary" data-loading="false" id="scanButton" style="width:auto;padding:8px 20px;">Scan selection</button>
+              <button class="btn-ghost" id="scanPageButton" data-i18n="btn_scan_page" style="width:auto;">Scan whole page</button>
+            </div>
           </div>
           <div class="status-bar">
             <span class="status-dot" data-state="idle" id="statusDot" aria-hidden="true"></span>
@@ -1290,18 +1301,22 @@
             <label class="target-card">
               <input type="checkbox" name="actionTarget" value="variables" checked />
               <span data-i18n="create_variables">Variables</span>
+              <span class="target-count" data-count-for="variables"></span>
             </label>
             <label class="target-card">
               <input type="checkbox" name="actionTarget" value="text-styles" />
               <span data-i18n="create_text_styles">Text styles</span>
+              <span class="target-count" data-count-for="text-styles"></span>
             </label>
             <label class="target-card">
               <input type="checkbox" name="actionTarget" value="color-styles" />
               <span data-i18n="create_color_styles">Color styles</span>
+              <span class="target-count" data-count-for="color-styles"></span>
             </label>
             <label class="target-card">
               <input type="checkbox" name="actionTarget" value="effect-styles" />
               <span data-i18n="create_effect_styles">Effect styles</span>
+              <span class="target-count" data-count-for="effect-styles"></span>
             </label>
           </div>
 
