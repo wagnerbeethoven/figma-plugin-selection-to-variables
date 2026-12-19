@@ -879,6 +879,15 @@
         line-height: 1.6;
       }
 
+      select[hidden] { display: none !important; }
+      .segmented { display: flex; flex-wrap: wrap; border: 1px solid var(--figma-color-border); border-radius: 6px; overflow: hidden; }
+      .segmented label { flex: 1 1 64px; position: relative; display: flex; cursor: pointer; }
+      .segmented input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
+      .segmented span { flex: 1; padding: 6px 8px; text-align: center; font-size: 12px; color: var(--figma-color-text); overflow-wrap: anywhere; }
+      .segmented label + label span { border-inline-start: 1px solid var(--figma-color-border); }
+      .segmented input:checked + span { background: var(--figma-color-bg-brand, #0d99ff); color: var(--figma-color-text-onbrand, #fff); font-weight: 600; }
+      .segmented input:focus-visible + span { outline: 2px solid var(--figma-color-border-brand-strong, #0d99ff); outline-offset: -2px; }
+
       /* Help text belongs to the control above it; sections stay further apart. */
       .toggle + .summary-text, .field + .summary-text { margin-top: -10px; }
       /* Help text: smaller, lighter and quieter than the labels it explains. */
@@ -1106,8 +1115,15 @@
             <summary data-i18n="advanced_options">Advanced: grid, aliases, merge similar colors, snap scales, reuse variables</summary>
 
           <div class="field">
-            <label class="field-label" for="cleanupPreset" data-i18n="field_preset">Preset</label>
-            <select id="cleanupPreset">
+<span class="field-label" id="cleanupPresetLabel" data-i18n="field_preset">Preset</span>
+            <div class="segmented" role="radiogroup" aria-labelledby="cleanupPresetLabel" data-segment-for="cleanupPreset">
+                <label><input type="radio" name="seg-cleanupPreset" value="custom" /><span data-i18n="preset_custom">Custom</span></label>
+                <label><input type="radio" name="seg-cleanupPreset" value="conservative" /><span data-i18n="preset_conservative">Conservative</span></label>
+                <label><input type="radio" name="seg-cleanupPreset" value="cleanup" /><span data-i18n="preset_cleanup">Cleanup</span></label>
+                <label><input type="radio" name="seg-cleanupPreset" value="aggressive" /><span data-i18n="preset_aggressive">Aggressive</span></label>
+            </div>
+            <p class="summary-text" data-i18n="help_preset">Conservative only reuses what exists. Cleanup removes barely visible differences and snaps to common scales. Aggressive consolidates the most: review before applying.</p>
+            <select id="cleanupPreset" hidden>
               <option value="custom" data-i18n="preset_custom">Custom</option>
               <option value="conservative" data-i18n="preset_conservative">Conservative (reuse only)</option>
               <option value="cleanup" data-i18n="preset_cleanup">Cleanup (recommended)</option>
@@ -1128,8 +1144,14 @@
           <p class="summary-text" data-i18n="help_scale_snap">Values like 15px become 14px. Applying changes the layers' sizes.</p>
 
           <div class="field">
-            <label class="field-label" for="colorTolerance" data-i18n="field_color_tolerance">Merge near-identical colors</label>
-            <select id="colorTolerance" aria-describedby="colorToleranceHelp">
+<span class="field-label" id="colorToleranceLabel" data-i18n="field_color_tolerance">Merge near-identical colors</span>
+            <div class="segmented" role="radiogroup" aria-labelledby="colorToleranceLabel" data-segment-for="colorTolerance">
+                <label><input type="radio" name="seg-colorTolerance" value="0" /><span data-i18n="option_tolerance_off">Off</span></label>
+                <label><input type="radio" name="seg-colorTolerance" value="0.5" /><span data-i18n="option_tolerance_low">Low</span></label>
+                <label><input type="radio" name="seg-colorTolerance" value="1" /><span data-i18n="option_tolerance_medium">Medium</span></label>
+                <label><input type="radio" name="seg-colorTolerance" value="1.5" /><span data-i18n="option_tolerance_high">High</span></label>
+            </div>
+            <select id="colorTolerance" hidden aria-describedby="colorToleranceHelp">
               <option value="0" data-i18n="option_tolerance_off">Off (exact values only)</option>
               <option value="0.5" data-i18n="option_tolerance_low">Low (barely visible differences)</option>
               <option value="1" data-i18n="option_tolerance_medium">Medium</option>
@@ -1145,8 +1167,12 @@
 
           <div class="row-2 hidden" id="gridConfigRow">
             <div class="field">
-              <label class="field-label" for="gridSnapModeSelect" data-i18n="field_snap_mode">Snap mode</label>
-              <select id="gridSnapModeSelect">
+              <span class="field-label" id="gridSnapModeSelectLabel" data-i18n="field_snap_mode">Snap mode</span>
+            <div class="segmented" role="radiogroup" aria-labelledby="gridSnapModeSelectLabel" data-segment-for="gridSnapModeSelect">
+                <label><input type="radio" name="seg-gridSnapModeSelect" value="grid" /><span data-i18n="option_snap_grid">Grid steps</span></label>
+                <label><input type="radio" name="seg-gridSnapModeSelect" value="exact" /><span data-i18n="option_snap_exact">Exact values</span></label>
+            </div>
+              <select id="gridSnapModeSelect" hidden>
                 <option value="grid" data-i18n="option_snap_grid">Grid steps</option>
                 <option value="exact" data-i18n="option_snap_exact">Exact values</option>
               </select>

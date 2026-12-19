@@ -618,6 +618,26 @@ function projectedScore(): number | null {
   return consistencyScore(buildAuditReport(projected, 4, state.colorStyles.map(s => ({ name: s.name, value: s.value }))));
 }
 
+/** Segmented radios mirror their hidden select, which stays the single source of truth. */
+function syncSegments() {
+  document.querySelectorAll<HTMLElement>("[data-segment-for]").forEach(group => {
+    const select = document.getElementById(group.dataset.segmentFor ?? "") as HTMLSelectElement | null;
+    if (!select) return;
+    group.querySelectorAll<HTMLInputElement>("input").forEach(radio => { radio.checked = radio.value === select.value; });
+  });
+}
+
+document.querySelectorAll<HTMLElement>("[data-segment-for]").forEach(group => {
+  const select = document.getElementById(group.dataset.segmentFor ?? "") as HTMLSelectElement | null;
+  if (!select) return;
+  select.addEventListener("change", syncSegments);
+  group.querySelectorAll<HTMLInputElement>("input").forEach(radio => radio.addEventListener("change", () => {
+    if (!radio.checked || select.value === radio.value) return;
+    select.value = radio.value;
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+  }));
+});
+
 function syncPresetSelect() {
   cleanupPresetEl.value = detectPreset({
     colorTolerance: colorToleranceEl.value,
@@ -626,6 +646,7 @@ function syncPresetSelect() {
     gridEnabled: gridEnabledEl.checked,
     gridBaseUnit: gridBaseUnitSelectEl.value,
   });
+  syncSegments();
 }
 
 cleanupPresetEl.addEventListener("change", () => {
@@ -1085,6 +1106,7 @@ renderCollectionOptions();
 sendPluginMessage({ type: "load-prefs" });
 syncWindowToggleLabel();
 syncCreateActions();
+syncSegments();
 syncStepUI();
 
 // ── Render ────────────────────────────────────────────────────────────────────
@@ -1634,6 +1656,7 @@ function applyPrefs(prefs: Partial<UiPrefs>) {
   if (typeof prefs.scaleSnap === "boolean") scaleSnapEl.checked = prefs.scaleSnap;
   if (typeof prefs.colorTolerance === "string" && Array.from(colorToleranceEl.options).some(o => o.value === prefs.colorTolerance)) colorToleranceEl.value = prefs.colorTolerance;
   syncPresetSelect();
+  syncSegments();
   // Keep Advanced closed by default, but open it when a saved choice is active so it is never hidden.
   if (matchExistingEl.checked || scaleSnapEl.checked || gridEnabledEl.checked || colorAliasEnabledEl.checked || Number(colorToleranceEl.value) > 0) advancedOptionsEl.open = true;
   updateGridConfigVisibility();
