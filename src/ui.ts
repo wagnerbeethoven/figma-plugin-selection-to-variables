@@ -17,9 +17,11 @@ function finishScan(requestId = activeScanRequestId) {
   if (!pendingRequests.size) setBusy(false);
 }
 import { CLEANUP_PRESETS, detectPreset, type CleanupPresetId } from "./presets";
-import { auditToCsv, auditToMarkdown, buildAuditReport, consistencyScore, type AuditReport } from "./audit";
+import { auditToCsv, auditToMarkdown, buildAuditLines, buildAuditReport, consistencyScore, type AuditReport } from "./audit";
 import { buildTokenTree, exportFileInfo, formatTokens, type ExportFormat } from "./export-tokens";
 import { type Locale, SUPPORTED_LOCALES, LOCALE_LABELS, t } from "./i18n";
+import { escapeHtml, formatBuildDate, formatTextStyleValue, parseCustomSteps, rgbaLabel, roundAlpha, summarizeEffects } from "./ui-format";
+import { copyText, downloadText } from "./ui-dom";
 import {
   buildGridStepName,
   clusterColors,
@@ -405,7 +407,7 @@ function syncStepUI() {
 function reviewScope(): Array<{ include: boolean }> {
   const query = searchEl.value;
   const items = state.items.filter(item => (!repeatedOnlyEl.checked || item.occurrences > 1) && matchesSearch(item, query));
-  const styles = <T extends { include: boolean }>(list: T[]) => list.filter(style => matchesSearch(style as never, query));
+  const styles = <T extends { include: boolean; name: string; category?: string; sources?: string[] }>(list: T[]) => list.filter(style => matchesSearch(style, query));
   switch (state.activeTab) {
     case "colors": return [...items.filter(i => i.group === "colors"), ...styles(state.colorStyles)];
     case "typography": return [...items.filter(i => i.group === "texts"), ...styles(state.textStyles)];
@@ -573,11 +575,21 @@ generateButtonEl.addEventListener("click", () => {
   });
 });
 
+/** The cleanup options currently chosen in the UI; one source for the guide, the preview and the creation request. */
+function getPlanOptions() {
+  return {
+    namingMode: namingModeEl.value as NamingMode,
+    gridConfig: getGridConfig(),
+    colorAliasEnabled: getColorAliasEnabled(),
+    colorTolerance: getColorTolerance(),
+    scaleSnap: scaleSnapEl.checked,
+    matchExisting: matchExistingEl.checked,
+  };
+}
+
 function getGuideItems() {
   const byId = new Map(state.items.map(item => [item.id, item]));
-  return buildVariablePlan(state.items.filter(i => (i.group === "colors" && guideSections.has("colors")) || (i.group === "sizes" && ["spacing", "radius"].includes(numericPurpose(i.category)) && guideSections.has(numericPurpose(i.category)))), {
-    namingMode: namingModeEl.value as NamingMode, gridConfig: getGridConfig(), colorAliasEnabled: getColorAliasEnabled(), colorTolerance: getColorTolerance(), scaleSnap: scaleSnapEl.checked, matchExisting: matchExistingEl.checked
-  }, [], []).map(entry => ({ ...entry.item, group: byId.get(entry.item.id)!.group, category: entry.item.category ?? "", name: entry.name, value: entry.value, primitiveName: entry.rootName }));
+  return buildVariablePlan(state.items.filter(i => (i.group === "colors" && guideSections.has("colors")) || (i.group === "sizes" && ["spacing", "radius"].includes(numericPurpose(i.category)) && guideSections.has(numericPurpose(i.category)))), getPlanOptions(), [], []).map(entry => ({ ...entry.item, group: byId.get(entry.item.id)!.group, category: entry.item.category ?? "", name: entry.name, value: entry.value, primitiveName: entry.rootName }));
 }
 
 function renderDesignGuide() {
@@ -714,29 +726,7 @@ cleanupPresetEl.addEventListener("change", () => {
 });
 [colorToleranceEl, scaleSnapEl, matchExistingEl, gridEnabledEl, gridBaseUnitSelectEl].forEach(el => el.addEventListener("change", syncPresetSelect));
 
-function downloadText(filename: string, mime: string, text: string) {
-  const url = URL.createObjectURL(new Blob([text], { type: mime }));
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = filename;
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-  URL.revokeObjectURL(url);
-}
 
-function copyText(text: string): boolean {
-  const area = document.createElement("textarea");
-  area.value = text;
-  area.style.position = "fixed";
-  area.style.opacity = "0";
-  document.body.appendChild(area);
-  area.select();
-  let ok = false;
-  try { ok = document.execCommand("copy"); } catch { ok = false; }
-  area.remove();
-  return ok;
-}
 
 let auditSnapshot: { report: AuditReport; score: number | null; markdown: string } | null = null;
 
@@ -1095,15 +1085,6 @@ actionTargetEls.forEach((input) => {
 // ── About dialog ──────────────────────────────────────────────────────────────
 aboutVersionEl.textContent = PLUGIN_VERSION;
 
-function formatBuildDate(isoDate: string, locale: Locale): string {
-  try {
-    const date = new Date(isoDate + "T12:00:00");
-    const intlLocale = locale === "pt-BR" ? "pt-BR" : locale === "es" ? "es-ES" : "en-US";
-    return date.toLocaleDateString(intlLocale, { day: "numeric", month: "long", year: "numeric" });
-  } catch {
-    return isoDate;
-  }
-}
 
 function syncAboutDate(locale: Locale) {
   aboutBuildDateEl.textContent = formatBuildDate(PLUGIN_BUILD_DATE, locale);
@@ -1199,18 +1180,7 @@ function renderAuditReport() {
   const report = buildAuditReport(state.items, 4, state.colorStyles.map(s => ({ name: s.name, value: s.value })));
   const score = consistencyScore(report);
   const projected = projectedScore();
-  const list = (values: number[]) => values.slice(0, 8).join(", ") + (values.length > 8 ? "…" : "");
-  const noEmptyList = (text: string) => text.replace(/\s*\(\)/, "");
-  const scoreLine = score === null ? [] : [t("audit_score", loc, { score })];
-  const lines = [
-    ...scoreLine,
-    ...(score !== null && projected !== null && projected !== score ? [t("audit_score_projected", loc, { score: projected })] : []),
-    ...(report.colors.unique > 0 ? [t("audit_colors", loc, report.colors)] : []),
-    ...(report.fontSizes.unique > 0 ? [noEmptyList(t("audit_font_sizes", loc, { unique: report.fontSizes.unique, off: report.fontSizes.offScale.length, list: list(report.fontSizes.offScale) }))] : []),
-    ...(report.spacing.unique > 0 ? [noEmptyList(t("audit_spacing", loc, { unique: report.spacing.unique, off: report.spacing.offGrid.length, list: list(report.spacing.offGrid) }))] : []),
-    ...(report.radii.unique > 0 ? [t("audit_radii", loc, report.radii)] : []),
-    ...(report.colorStyles.nearDuplicates ? [t("audit_color_styles", loc, report.colorStyles)] : []),
-  ];
+  const lines = buildAuditLines(report, score, projected, (key, params) => t(key, loc, params));
   lines.forEach((text, index) => {
     const p = document.createElement("p");
     p.className = index === 0 && score !== null ? "summary-text audit-score" : "summary-text";
@@ -1786,7 +1756,7 @@ function requestImpactPreview() {
     showPreviewRecovery(t("preview_timeout", state.locale));
     syncCreateActions();
   }, 15000);
-  sendPluginMessage({ type: "preview-variables", requestId: previewRequestId, collectionName: getCollectionName(), modeName: getModeName(), bindToSelection: false, items: state.items, namingMode: namingModeEl.value, gridConfig: getGridConfig(), colorAliasEnabled: getColorAliasEnabled(), colorTolerance: getColorTolerance(), scaleSnap: scaleSnapEl.checked, matchExisting: matchExistingEl.checked });
+  sendPluginMessage({ type: "preview-variables", requestId: previewRequestId, collectionName: getCollectionName(), modeName: getModeName(), bindToSelection: false, items: state.items, ...getPlanOptions() });
 }
 
 function clearPreviewRecovery() {
@@ -1813,9 +1783,7 @@ function requestVariableCreation(bindToSelection: boolean) {
     modeName: getModeName(),
     bindToSelection,
     items: state.items,
-    gridConfig: getGridConfig(),
-    namingMode: namingModeEl.value as NamingMode,
-    colorAliasEnabled: getColorAliasEnabled(), colorTolerance: getColorTolerance(), scaleSnap: scaleSnapEl.checked, matchExisting: matchExistingEl.checked
+    ...getPlanOptions(),
   });
 }
 
@@ -1967,12 +1935,6 @@ function getModeName() {
     : modeSelectEl.value;
 }
 
-function parseCustomSteps(input: string): number[] {
-  return input
-    .split(/[,\s]+/)
-    .map((part) => Number(part))
-    .filter((n) => Number.isFinite(n) && n > 0);
-}
 
 function getGridConfig(): GridConfig {
   const snapMode = (gridSnapModeSelectEl.value === "exact" ? "exact" : "grid") as SnapMode;
@@ -2044,14 +2006,6 @@ function renderTextStyleDiagnostics() {
   `;
 }
 
-function escapeHtml(value: string) {
-  return value
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
-}
 
 function sendPluginMessage(message: Record<string, unknown>) {
   if (["scan-selection", "create-variables", "create-text-styles", "create-color-styles", "create-effect-styles", "generate-design-system"].includes(String(message.type))) {
@@ -2078,8 +2032,7 @@ function syncWindowToggleLabel() {
 
 function getValueLabel(item: UiItem) {
   if (item.type === "COLOR") {
-    const c = item.value as { r: number; g: number; b: number; a: number };
-    return `rgba(${Math.round(c.r * 255)}, ${Math.round(c.g * 255)}, ${Math.round(c.b * 255)}, ${roundAlpha(c.a)})`;
+    return rgbaLabel(item.value as { r: number; g: number; b: number; a: number });
   }
   return String(item.value);
 }
@@ -2090,29 +2043,7 @@ function getSourceSummary(sources: string[]) {
   return `${sources[0]} ${t("source_more", state.locale, { count: sources.length - 1 })}`;
 }
 
-function formatTextStyleValue(item: UiTextStyle) {
-  const lineHeightUnit = item.signature?.lineHeight?.unit ?? "AUTO";
-  const lineHeightValue = item.signature?.lineHeight?.value ?? 0;
-  const fontSize = item.signature?.fontSize ?? 0;
-  const lineHeight = lineHeightUnit === "AUTO" ? "auto" : `${lineHeightValue}${lineHeightUnit === "PIXELS" ? "px" : "%"}`;
-  return `${fontSize}px / ${lineHeight}`;
-}
 
-function rgbaLabel(value: { r: number; g: number; b: number; a: number }) {
-  return `rgba(${Math.round(value.r * 255)}, ${Math.round(value.g * 255)}, ${Math.round(value.b * 255)}, ${roundAlpha(value.a)})`;
-}
 
-function summarizeEffects(effects: Array<Record<string, unknown>>) {
-  return effects
-    .map((effect) => {
-      const type = String(effect.type ?? "EFFECT").toLowerCase().replace(/_/g, " ");
-      const radius = typeof effect.radius === "number" ? `${effect.radius}px` : "";
-      return [type, radius].filter(Boolean).join(" ");
-    })
-    .join(" | ");
-}
 
-function roundAlpha(value: number) {
-  return Number(value.toFixed(3));
-}
 

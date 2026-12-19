@@ -81,3 +81,20 @@ export function buildAuditReport(items: AuditItem[], gridUnit = 4, colorStyles: 
     radii: { unique: radii.length },
   };
 }
+
+type Translate = (key: string, params?: Record<string, string | number>) => string;
+
+/** Lines shown in the consistency report, in order. Empty categories are omitted. */
+export function buildAuditLines(report: AuditReport, score: number | null, projected: number | null, translate: Translate): string[] {
+  const list = (values: number[]) => values.slice(0, 8).join(", ") + (values.length > 8 ? "…" : "");
+  const noEmptyList = (text: string) => text.replace(/\s*\(\)/, "");
+  return [
+    ...(score === null ? [] : [translate("audit_score", { score })]),
+    ...(score !== null && projected !== null && projected !== score ? [translate("audit_score_projected", { score: projected })] : []),
+    ...(report.colors.unique > 0 ? [translate("audit_colors", report.colors)] : []),
+    ...(report.fontSizes.unique > 0 ? [noEmptyList(translate("audit_font_sizes", { unique: report.fontSizes.unique, off: report.fontSizes.offScale.length, list: list(report.fontSizes.offScale) }))] : []),
+    ...(report.spacing.unique > 0 ? [noEmptyList(translate("audit_spacing", { unique: report.spacing.unique, off: report.spacing.offGrid.length, list: list(report.spacing.offGrid) }))] : []),
+    ...(report.radii.unique > 0 ? [translate("audit_radii", report.radii)] : []),
+    ...(report.colorStyles.nearDuplicates ? [translate("audit_color_styles", report.colorStyles)] : []),
+  ];
+}

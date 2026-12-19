@@ -4,7 +4,7 @@ import { selectReviewedCandidates } from "../src/operations";
 import { reconcileReview, matchesSearch } from "../src/review";
 import { buildVariablePlan, resolveAliasValue } from "../src/variable-plan";
 import { CLEANUP_PRESETS, detectPreset } from "../src/presets";
-import { auditToCsv, auditToMarkdown, buildAuditReport, consistencyScore } from "../src/audit";
+import { auditToCsv, auditToMarkdown, buildAuditLines, buildAuditReport, consistencyScore } from "../src/audit";
 import { primitiveName, suggestedName, semanticContext, disambiguateTokenNames } from "../src/naming";
 
 import {
@@ -450,6 +450,17 @@ test("existing roots stored in single precision are not reported as conflicts", 
   assert.equal(plan[0].rootName, name);
   assert.notEqual(stored.r, value.r);
   assert.throws(() => buildVariablePlan([item], { colorAliasEnabled: true }, [], [{ id: "root", name, type: "COLOR", value: { ...stored, r: 0.9 } }]));
+});
+
+test("buildAuditLines omits empty categories and empty lists", () => {
+  const echo = (key: string, params?: Record<string, string | number>) => `${key}:${JSON.stringify(params ?? {})}`;
+  const onlySpacing = buildAuditReport([{ id: "s1", type: "FLOAT" as const, category: "layout/gap", value: 8 }]);
+  const lines = buildAuditLines(onlySpacing, consistencyScore(onlySpacing), 100, echo);
+  assert.deepEqual(lines.map(l => l.split(":")[0]), ["audit_score", "audit_spacing"], "projected equals score, so it is skipped");
+  const withProjection = buildAuditLines(onlySpacing, 60, 80, echo);
+  assert.equal(withProjection[1].split(":")[0], "audit_score_projected");
+  const plain = (key: string) => key === "audit_spacing" ? "Spacing: 1 unique; 0 are off ()." : key;
+  assert.ok(buildAuditLines(onlySpacing, 100, null, plain).includes("Spacing: 1 unique; 0 are off."));
 });
 
 test("detectPreset recognizes presets and reports custom otherwise", () => {

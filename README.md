@@ -182,6 +182,9 @@ npx tsc --noEmit
 - `src/audit.ts` - consistency report, score, CSV and Markdown
 - `src/presets.ts` - cleanup presets
 - `src/export-tokens.ts` - JSON, DTCG, CSS and Tailwind output
+- `src/second-mode.ts` - writes a second mode from matching frames
+- `src/value-helpers.ts` - value helpers and type guards for the backend
+- `src/ui-format.ts`, `src/ui-dom.ts` - pure formatting helpers and browser helpers (download, clipboard) for the UI
 - `src/ui.html` - UI template
 - `src/ui.ts` - UI behavior
 - `tests/` - test files
