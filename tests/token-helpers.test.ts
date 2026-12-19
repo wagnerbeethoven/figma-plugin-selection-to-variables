@@ -721,11 +721,20 @@ test("exports carry scopes, code syntax and primitive visibility; DTCG puts them
   ]);
   const dtcg = JSON.parse(formatTokens(tree, "dtcg")) as any;
   const alias = dtcg.semantic.color.text.default, root = dtcg.primitive.color.gray["900"];
-  assert.deepEqual(alias.$extensions["com.selection-to-variables"], { scopes: ["TEXT_FILL"], codeSyntax: { web: "var(--semantic-color-text-default)" } });
-  assert.deepEqual(root.$extensions["com.selection-to-variables"], { hiddenFromPublishing: true, codeSyntax: { web: "var(--primitive-color-gray-900)" } });
+  assert.deepEqual(alias.$extensions, { "com.figma.scopes": ["TEXT_FILL"], "com.figma.codeSyntax": { WEB: "var(--semantic-color-text-default)" } });
+  assert.deepEqual(root.$extensions, { "com.figma.hiddenFromPublishing": true, "com.figma.codeSyntax": { WEB: "var(--primitive-color-gray-900)" } });
+  const border = JSON.parse(formatTokens(buildTokenTree([{ name: "semantic/color/border/default", primitiveName: "primitive/color/gray/300", type: "COLOR" as VariableKind, category: "border/stroke", description: "", occurrences: 1, sources: [], value: color }]), "dtcg")) as any;
+  assert.deepEqual(border.semantic.color.border.default.$extensions["com.figma.scopes"], ["STROKE"], "STROKE_COLOR is written as Figma writes it");
   assert.equal(alias.$value, "{primitive.color.gray.900}");
   const json = JSON.parse(formatTokens(tree, "json")) as any;
   assert.deepEqual(json.tokens.semantic.color.text.default.scopes, ["TEXT_FILL"]);
   assert.equal(json.tokens.primitive.color.gray["900"].scopes, undefined);
   assert.doesNotMatch(formatTokens(tree, "css"), /scopes|hiddenFromPublishing/);
+});
+
+test("semantic numeric names do not repeat the purpose word", () => {
+  assert.equal(suggestedName("semantic", "FLOAT", "typography/font-size", 14, ["Card"]), "semantic/typography/font-size/card");
+  assert.equal(suggestedName("semantic", "FLOAT", "typography/line-height", 20, ["Button"]), "semantic/typography/line-height/button");
+  assert.equal(suggestedName("semantic", "FLOAT", "shape/radius", 12, ["Button", "Primary"]), "semantic/radius/button/primary");
+  assert.equal(suggestedName("semantic", "FLOAT", "layout/gap", 8, ["Card"]), "semantic/spacing/card/gap", "other purposes are unchanged");
 });

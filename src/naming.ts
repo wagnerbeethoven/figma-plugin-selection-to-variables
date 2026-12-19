@@ -54,7 +54,12 @@ export function suggestedName(mode: NamingMode, type: string, category: string, 
   if (mode === "primitive") return primitiveName(type, category, value);
   const context = semanticContext(trail);
   if (type === "COLOR") return `semantic/color/${category}/${context.state}`;
-  if (type === "FLOAT") return `semantic/${numericPurpose(category)}/${context.component}/${category.split("/").pop()}${context.role === "neutral" ? "" : "/" + context.role}${context.state === "default" ? "" : "/" + context.state}`;
+  if (type === "FLOAT") {
+    const purpose = numericPurpose(category), leaf = category.split("/").pop();
+    // "typography/font-size" already ends in "font-size": repeating it would read ".../font-size/general/font-size/primary".
+    const tail = purpose.split("/").pop() === leaf ? "" : `/${leaf}`;
+    return `semantic/${purpose}/${context.component}${tail}${context.role === "neutral" ? "" : "/" + context.role}${context.state === "default" ? "" : "/" + context.state}`;
+  }
   return `semantic/content/${context.component}/${slugify(trail[trail.length - 1]).slice(0, 32) || "text"}`;
 }
 

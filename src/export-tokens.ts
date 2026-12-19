@@ -182,6 +182,9 @@ function isTokenLeaf(value: TokenTree[string]): value is TokenLeaf {
   return Boolean(value) && typeof value === "object" && "value" in value && "type" in value;
 }
 
+/** Figma's export spells some scopes differently from the plugin API (seen: STROKE_COLOR is written STROKE). */
+const FIGMA_EXPORT_SCOPE: Record<string, string> = { STROKE_COLOR: "STROKE" };
+
 export type ExportFormat = "json" | "dtcg" | "css" | "tailwind";
 
 export const EXPORT_FORMATS: ExportFormat[] = ["json", "dtcg", "css", "tailwind"];
@@ -252,7 +255,12 @@ export function formatTokens(tree: TokenTree, format: ExportFormat, meta?: Recor
         $value: leaf.type === "number" && !isRef ? `${leaf.value}px` : leaf.value,
         $type: type,
         ...(leaf.description ? { $description: leaf.description } : {}),
-        $extensions: { "com.selection-to-variables": { ...(leaf.scopes ? { scopes: leaf.scopes } : {}), ...(leaf.hiddenFromPublishing ? { hiddenFromPublishing: true } : {}), codeSyntax: { web: leaf.codeSyntax } } },
+        // Flat "com.figma.*" keys, as Figma's own export writes them.
+        $extensions: {
+          ...(leaf.scopes ? { "com.figma.scopes": leaf.scopes.map(scope => FIGMA_EXPORT_SCOPE[scope] ?? scope) } : {}),
+          ...(leaf.hiddenFromPublishing ? { "com.figma.hiddenFromPublishing": true } : {}),
+          "com.figma.codeSyntax": { WEB: leaf.codeSyntax },
+        },
       };
     }
     return JSON.stringify(out, null, 2);
