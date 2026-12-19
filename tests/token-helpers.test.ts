@@ -441,6 +441,17 @@ test("consistency score, CSV and Markdown exports follow the report", () => {
   assert.equal(auditToMarkdown("Report", ["a", "b"]), "# Report\n\n- a\n- b\n");
 });
 
+test("existing roots stored in single precision are not reported as conflicts", () => {
+  const value = { r: 0.976, g: 0.98, b: 0.984, a: 1 };
+  const stored = { r: Math.fround(0.976), g: Math.fround(0.98), b: Math.fround(0.984), a: 1 };
+  const name = primitiveName("COLOR", "", value);
+  const item = { id: "a", name: "color/card", type: "COLOR" as const, value, include: true, category: "", primitiveName: name };
+  const plan = buildVariablePlan([item], { colorAliasEnabled: true }, [], [{ id: "root", name, type: "COLOR", value: stored }]);
+  assert.equal(plan[0].rootName, name);
+  assert.notEqual(stored.r, value.r);
+  assert.throws(() => buildVariablePlan([item], { colorAliasEnabled: true }, [], [{ id: "root", name, type: "COLOR", value: { ...stored, r: 0.9 } }]));
+});
+
 test("detectPreset recognizes presets and reports custom otherwise", () => {
   assert.equal(detectPreset(CLEANUP_PRESETS.cleanup), "cleanup");
   assert.equal(detectPreset(CLEANUP_PRESETS.aggressive), "aggressive");

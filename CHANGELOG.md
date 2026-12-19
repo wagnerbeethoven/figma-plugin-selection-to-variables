@@ -7,6 +7,10 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [1.4.0] — 2026-10-10
 
+### Fixed
+
+- Re-running on a file that already has color primitives no longer reports "Primitive conflicts with existing value": values read back from Figma (single precision) are compared with a small tolerance.
+
 ### Added
 
 - Primitive and semantic naming modes, purpose-specific numeric tokens and shared primitive aliases.

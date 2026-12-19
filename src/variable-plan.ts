@@ -13,6 +13,8 @@ export function equalValues(a: unknown, b: unknown): boolean {
     const keys = Object.keys(left).sort();
     return keys.length === Object.keys(right).length && keys.every(key => equalValues(left[key], right[key]));
   }
+  // Figma stores floats in single precision, so a value read back differs slightly from the 3-decimal value we wrote.
+  if (typeof a === "number" && typeof b === "number") return Math.abs(a - b) < 1e-4;
   return a === b;
 }
 
