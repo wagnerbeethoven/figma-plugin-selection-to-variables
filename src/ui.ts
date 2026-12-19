@@ -1,8 +1,8 @@
-import { reconcileReview, matchesSearch, reviewGroupPath } from "./review";
+import { reconcileReview, matchesSearch } from "./review";
 import { buildVariablePlan } from "./variable-plan";
 import { formatPlanError } from "./plan-errors";
 import { guideText } from "./guide-i18n";
-import { numericPurpose, primitiveName, type NamingMode, type TokenBinding } from "./naming";
+import { numericPurpose, primitiveName, type NamingMode } from "./naming";
 let nextRequestId = 0;
 const pendingRequests = new Set<number>();
 let activeScanRequestId: number | undefined;
@@ -20,118 +20,16 @@ import { CLEANUP_PRESETS, detectPreset, type CleanupPresetId } from "./presets";
 import { auditToCsv, auditToMarkdown, buildAuditLines, buildAuditReport, consistencyScore, type AuditReport } from "./audit";
 import { buildTokenTree, exportFileInfo, formatTokens, type ExportFormat } from "./export-tokens";
 import { type Locale, SUPPORTED_LOCALES, LOCALE_LABELS, t } from "./i18n";
-import { escapeHtml, formatBuildDate, formatTextStyleValue, parseCustomSteps, rgbaLabel, roundAlpha, summarizeEffects } from "./ui-format";
+import { escapeHtml, formatBuildDate } from "./ui-format";
 import { copyText, downloadText } from "./ui-dom";
-import { computeAliasPreview, getColorAliasEnabled, getColorTolerance, getGridConfig, getPlanOptions, snappedValue } from "./ui-options";
-import {
-  buildGridStepName,
-  clusterColors,
-  type ColorValue,
-  COMMON_FONT_SIZES,
-  COMMON_RADII,
-  generateGridScale,
-  snapToScale,
-  type GridConfig,
-  type SnapMode,
-} from "./shared";
+import { buildColorStyleCard, buildEffectStyleCard, buildTextStyleCard, groupItemsByType, hooks, renderGroupInto, renderPagedList, syncReviewCheckboxes } from "./ui-cards";
+import { computeAliasPreview, getColorTolerance, getPlanOptions, snappedValue } from "./ui-options";
+import { clusterColors, type ColorValue, type SnapMode } from "./shared";
 
 declare const PLUGIN_VERSION: string;
 declare const PLUGIN_BUILD_DATE: string;
 
-import {
-  aboutBuildDateEl,
-  aboutButtonEl,
-  aboutCloseButtonEl,
-  aboutDialogEl,
-  aboutVersionEl,
-  actionTargetEls,
-  advancedOptionsEl,
-  auditCopyButtonEl,
-  auditCsvButtonEl,
-  autoScanSelectionEl,
-  backButtonEl,
-  cleanupPresetEl,
-  collapsedGroups,
-  collectionSelectEl,
-  colorAliasEnabledEl,
-  colorToleranceEl,
-  colorsItemsEl,
-  colorsStylesEl,
-  createApplyButtonEl,
-  createButtonEl,
-  creationEmptyEl,
-  designGuidePanelEl,
-  effectsStylesEl,
-  expandedGroups,
-  exportButtonEl,
-  exportFormatEl,
-  generateButtonEl,
-  gridBaseUnitFieldEl,
-  gridBaseUnitSelectEl,
-  gridConfigRowEl,
-  gridCustomStepsEl,
-  gridEnabledEl,
-  gridSnapModeSelectEl,
-  groupCheckboxItems,
-  guideResultEl,
-  guideSections,
-  guideStatusEl,
-  itemCheckboxDrafts,
-  localeSelectEl,
-  matchExistingEl,
-  modeSelectEl,
-  namingHelpEl,
-  namingModeEl,
-  newCollectionNameEl,
-  newModeNameEl,
-  nextButtonEl,
-  previewEl,
-  repeatedOnlyEl,
-  resultEl,
-  reviewCountEl,
-  scaleSnapEl,
-  scanButtonEl,
-  scanPageButtonEl,
-  searchEl,
-  selectAllVisibleEl,
-  selectNoneVisibleEl,
-  sizesItemsEl,
-  state,
-  statusDotEl,
-  statusTextEl,
-  step1IndicatorEl,
-  step2IndicatorEl,
-  step3IndicatorEl,
-  step4IndicatorEl,
-  stepPanel1El,
-  stepPanel2El,
-  stepPanel3El,
-  stepPanel4El,
-  summaryEl,
-  tabButtonEls,
-  tabColorsEl,
-  tabEffectsEl,
-  tabPanelEls,
-  tabSizesEl,
-  tabTypographyEl,
-  toastEl,
-  typographyDiagnosticsEl,
-  typographyItemsEl,
-  typographyStylesEl,
-  whatsNewListEl,
-  whatsNewSummaryEl,
-  windowToggleButtonEl,
-  type ActionTarget,
-  type ActiveTab,
-  type ToastLevel,
-  type UiCollectionOption,
-  type UiColorStyle,
-  type UiEffectStyle,
-  type UiItem,
-  type UiPrefs,
-  type UiTextStyle,
-  type UiTextStyleDiagnostics,
-} from "./ui-context";
+import { aboutBuildDateEl, aboutButtonEl, aboutCloseButtonEl, aboutDialogEl, aboutVersionEl, actionTargetEls, advancedOptionsEl, auditCopyButtonEl, auditCsvButtonEl, autoScanSelectionEl, backButtonEl, cleanupPresetEl, collectionSelectEl, colorAliasEnabledEl, colorToleranceEl, colorsItemsEl, colorsStylesEl, createApplyButtonEl, createButtonEl, creationEmptyEl, designGuidePanelEl, effectsStylesEl, exportButtonEl, exportFormatEl, generateButtonEl, gridBaseUnitFieldEl, gridBaseUnitSelectEl, gridConfigRowEl, gridCustomStepsEl, gridEnabledEl, gridSnapModeSelectEl, guideResultEl, guideSections, guideStatusEl, localeSelectEl, matchExistingEl, modeSelectEl, namingHelpEl, namingModeEl, newCollectionNameEl, newModeNameEl, nextButtonEl, previewEl, repeatedOnlyEl, resultEl, reviewCountEl, scaleSnapEl, scanButtonEl, scanPageButtonEl, searchEl, selectAllVisibleEl, selectNoneVisibleEl, sizesItemsEl, state, statusDotEl, statusTextEl, step1IndicatorEl, step2IndicatorEl, step3IndicatorEl, step4IndicatorEl, stepPanel1El, stepPanel2El, stepPanel3El, stepPanel4El, summaryEl, tabButtonEls, tabColorsEl, tabEffectsEl, tabPanelEls, tabSizesEl, tabTypographyEl, toastEl, typographyDiagnosticsEl, typographyItemsEl, typographyStylesEl, whatsNewListEl, whatsNewSummaryEl, windowToggleButtonEl, type ActionTarget, type ActiveTab, type ToastLevel, type UiColorStyle, type UiEffectStyle, type UiItem, type UiPrefs, type UiTextStyle } from "./ui-context";
 
 let previewRequestId = 0;
 let previewValid = false;
@@ -1009,6 +907,10 @@ aboutDialogEl.querySelectorAll<HTMLButtonElement>(".about-link[data-url]").forEa
   });
 });
 
+hooks.scheduleImpactPreview = scheduleImpactPreview;
+hooks.syncCreateActions = syncCreateActions;
+hooks.updateReviewCount = updateReviewCount;
+
 // ── Init ──────────────────────────────────────────────────────────────────────
 state.locale = detectLocale();
 document.documentElement.lang = state.locale === "pt-BR" ? "pt" : state.locale;
@@ -1153,326 +1055,20 @@ function render() {
   syncStepUI();
 }
 
-function renderPagedList<T>(items: T[], container: HTMLElement, build: (item: T) => HTMLElement, tag = "div", pageSize = 50, header?: () => HTMLElement) {
-  let page = 0;
-  const draw = (focusDirection?: string) => {
-    container.replaceChildren();
-    const list = document.createElement(tag); list.className = tag === "table" ? "preview-table" : "paged-items";
-    if (header) list.append(header());
-    const start = page * pageSize;
-    for (const item of items.slice(start, start + pageSize)) list.append(build(item));
-    container.append(list);
-    if (items.length <= pageSize) return;
-    const nav = document.createElement("nav"); nav.className = "list-pagination"; nav.setAttribute("aria-label", t("list_pages", state.locale));
-    const status = document.createElement("span"); status.setAttribute("role", "status"); status.setAttribute("tabindex", "-1"); status.textContent = t("list_range", state.locale, { start: start + 1, end: Math.min(start + pageSize, items.length), total: items.length });
-    const previous = document.createElement("button"), next = document.createElement("button");
-    previous.className = next.className = "btn-ghost";
-    previous.textContent = t("list_previous", state.locale); next.textContent = t("list_next", state.locale);
-    previous.disabled = page === 0; next.disabled = start + pageSize >= items.length;
-    previous.addEventListener("click", () => { if (page > 0) { page--; draw("previous"); } });
-    next.addEventListener("click", () => { if (start + pageSize < items.length) { page++; draw("next"); } });
-    nav.append(previous, status, next); container.append(nav);
-    if (focusDirection) { const button = focusDirection === "next" ? next : previous; (button.disabled ? status : button).focus(); }
-  };
-  draw();
-}
 
 // ── Group render ──────────────────────────────────────────────────────────────
-function renderGroupInto(groupKey: "colors" | "texts" | "sizes", items: UiItem[], container: HTMLDivElement) {
-  const groups = new Map<string, UiItem[]>();
-  for (const item of items) { const path = reviewGroupPath(item.name); if (!groups.has(path)) groups.set(path, []); groups.get(path)!.push(item); }
-  for (const [path, children] of [...groups].sort(([a],[b])=>a.localeCompare(b))) renderPathGroup(groupKey, children, container, path);
-}
 
-function renderPathGroup(groupKey: "colors" | "texts" | "sizes", items: UiItem[], container: HTMLDivElement, path: string) {
-  if (items.length === 0) return;
-
-  const title = path;
-  const nested = path !== reviewGroupPath(items[0].name);
-  if (nested && !expandedGroups.has(path)) collapsedGroups.add(path);
-  const bodyId = `group-body-${groupKey}-${encodeURIComponent(path)}`;
-
-  const section = document.createElement("div");
-  section.className = "group-section";
-
-  const header = document.createElement("div");
-  header.className = "group-header";
-  header.setAttribute("role", "button");
-  header.setAttribute("tabindex", "0");
-  header.setAttribute("aria-expanded", String(!collapsedGroups.has(path)));
-  header.setAttribute("aria-controls", bodyId);
-  header.innerHTML = `<span>${escapeHtml(title)}</span><span style="font-weight:400;font-size:12px;font-variant-numeric:tabular-nums;" aria-hidden="true">${items.length}</span>`;
-
-  const body = document.createElement("div");
-  body.className = "group-body";
-  body.id = bodyId;
-  body.classList.toggle("collapsed", collapsedGroups.has(path));
-
-  const toggle = () => {
-    const collapsed = body.classList.toggle("collapsed");
-    header.setAttribute("aria-expanded", String(!collapsed));
-    if (collapsed) { collapsedGroups.add(path); expandedGroups.delete(path); }
-    else { collapsedGroups.delete(path); expandedGroups.add(path); populate(); }
-  };
-  header.addEventListener("click", toggle);
-  header.addEventListener("keydown", (e: KeyboardEvent) => {
-    if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(); }
-  });
-
-  const select = document.createElement("input"); select.type = "checkbox";
-  groupCheckboxItems.set(select, items);
-  select.checked = items.every(item => item.include); select.indeterminate = !select.checked && items.some(item => item.include);
-  select.setAttribute("aria-label", t("select_group", state.locale) + ": " + path);
-  select.addEventListener("change", () => { items.forEach(item => item.include = select.checked); syncReviewCheckboxes(); scheduleImpactPreview(); });
-  const selectLabel = document.createElement("label"); selectLabel.className = "toggle"; selectLabel.append(select, document.createTextNode(t("select_group", state.locale))); body.append(selectLabel);
-  let populated = false;
-  const populate = () => {
-  if (populated) return;
-  populated = true;
-  const depth = path.split("/").length;
-  const children = new Map<string, UiItem[]>();
-  const leaves: UiItem[] = [];
-  for (const item of items) {
-    const parts = item.name.split("/");
-    if (parts.length <= depth + 1) leaves.push(item);
-    else { const nextPath = parts.slice(0, depth + 1).join("/"); if (!children.has(nextPath)) children.set(nextPath, []); children.get(nextPath)!.push(item); }
-  }
-  if (leaves.length) {
-    const cards = document.createElement("div");
-    renderPagedList(leaves, cards, buildItemCard);
-    body.append(cards);
-  }
-  for (const [nextPath, childItems] of [...children].sort(([a], [b]) => a.localeCompare(b))) renderPathGroup(groupKey, childItems, body, nextPath);
-  };
-  if (!collapsedGroups.has(path)) populate();
-
-  section.appendChild(header);
-  section.appendChild(body);
-  container.appendChild(section);
-}
 
 selectAllVisibleEl.addEventListener("click", () => setScopeIncluded(true));
 selectNoneVisibleEl.addEventListener("click", () => setScopeIncluded(false));
 
-function syncReviewCheckboxes() {
-  updateReviewCount();
-  document.querySelectorAll<HTMLInputElement>("input").forEach(input => {
-    const group = groupCheckboxItems.get(input);
-    if (group) {
-      input.checked = group.every(item => item.include);
-      input.indeterminate = !input.checked && group.some(item => item.include);
-    }
-    const item = itemCheckboxDrafts.get(input);
-    if (item) input.checked = item.include;
-  });
-}
 
 // ── Card builders ─────────────────────────────────────────────────────────────
-function buildItemCard(item: UiItem) {
-  const wrapper = document.createElement("article");
-  wrapper.className = "item";
-  const valueLabel = getValueLabel(item);
-  const sourceSummary = getSourceSummary(item.sources);
-  wrapper.title = [item.description, ...item.sources].filter(Boolean).join("\n");
 
-  const colorPreview =
-    item.type === "COLOR"
-      ? (() => {
-          const c = item.value as { r: number; g: number; b: number; a: number };
-          return `<div class="color-chip" aria-hidden="true" style="background:rgba(${Math.round(c.r * 255)},${Math.round(c.g * 255)},${Math.round(c.b * 255)},${c.a})"></div>`;
-        })()
-      : "";
 
-  const badgeClass = `badge-${item.group}`;
-  const loc = state.locale;
-  const groupLabel = escapeHtml(t(`group_${item.group}`, loc));
-  const aliasTarget = computeAliasPreview(item);
-  const aliasBadge = aliasTarget
-    ? `<span class="badge badge-alias">${escapeHtml(t("badge_will_alias", loc))} ${escapeHtml(aliasTarget)}</span>`
-    : "";
 
-  const nameInput = document.createElement("input");
-  nameInput.className = "item-name-input";
-  nameInput.value = item.name;
-  nameInput.setAttribute("aria-label", t("aria_name_token", loc));
-
-  const checkbox = document.createElement("input");
-  checkbox.type = "checkbox";
-  checkbox.checked = item.include;
-  checkbox.setAttribute("aria-label", `${t("checkbox_include", loc)}: ${item.name}`);
-  itemCheckboxDrafts.set(checkbox, item);
-  checkbox.style.cssText = "width:14px;height:14px;padding:0;cursor:pointer;";
-
-  nameInput.addEventListener("input", (e: Event) => {
-    item.name = (e.target as HTMLInputElement).value;
-    scheduleImpactPreview();
-    checkbox.setAttribute("aria-label", `${t("checkbox_include", state.locale)}: ${item.name}`);
-  });
-
-  checkbox.addEventListener("change", (e: Event) => {
-    item.include = (e.target as HTMLInputElement).checked;
-    syncReviewCheckboxes();
-    scheduleImpactPreview();
-  });
-
-  wrapper.innerHTML = `
-    <div class="item-line">
-      ${colorPreview}
-      <div class="item-main">
-        <div class="item-value">${escapeHtml(valueLabel)}</div>
-        <div class="item-occurrences" aria-hidden="true">${item.occurrences}×</div>
-      </div>
-    </div>
-    <div class="item-meta">
-      <span class="badge ${badgeClass}">${groupLabel}</span>
-      ${item.changed ? `<span class="badge">${escapeHtml(t("value_changed", loc))}</span>` : ""}
-      <span class="badge">${escapeHtml(item.category)}</span>
-      ${aliasBadge}
-      <span style="font-size:12px;color:var(--figma-color-text-secondary);">${escapeHtml(sourceSummary)}</span>
-    </div>
-  `;
-
-  const mainEl = wrapper.querySelector(".item-main") as HTMLDivElement;
-  mainEl.insertBefore(nameInput, mainEl.firstChild);
-  mainEl.appendChild(checkbox);
-
-  return wrapper;
-}
-
-function buildTextStyleCard(item: UiTextStyle) {
-  const wrapper = document.createElement("article");
-  wrapper.className = "item";
-  const family = item.signature?.fontName?.family ?? "Unknown";
-  const style = item.signature?.fontName?.style ?? "Unknown";
-  wrapper.title = `${family} ${style}`;
-
-  wrapper.innerHTML = `
-    <div class="item-line">
-      <div class="item-main style-main">
-        <input class="item-name-input" aria-label="${escapeHtml(t("aria_name_text_style", state.locale))}" value="${escapeHtml(item.name)}" />
-        <div class="item-value">${escapeHtml(formatTextStyleValue(item))}</div>
-        <div class="item-occurrences">${item.occurrences}×</div>
-      </div>
-    </div>
-    <div class="item-meta">
-      <span class="badge badge-style">${escapeHtml(t("badge_text_style", state.locale).toUpperCase())}</span>
-      <span class="badge">${escapeHtml(family)}</span>
-      <span style="font-size:12px;color:var(--figma-color-text-secondary);">${escapeHtml(style)}</span>
-    </div>
-  `;
-
-  const input = wrapper.querySelector(".item-name-input") as HTMLInputElement;
-  input.addEventListener("input", (e: Event) => {
-    item.name = (e.target as HTMLInputElement).value;
-    checkbox.setAttribute("aria-label", `${t("checkbox_include", state.locale)}: ${item.name}`);
-  });
-
-  const checkbox = document.createElement("input");
-  checkbox.type = "checkbox";
-  checkbox.checked = item.include;
-  checkbox.setAttribute("aria-label", `${t("checkbox_include", state.locale)}: ${item.name}`);
-  checkbox.style.cssText = "width:14px;height:14px;padding:0;cursor:pointer;";
-  checkbox.addEventListener("change", (e: Event) => {
-    item.include = (e.target as HTMLInputElement).checked;
-    syncCreateActions();
-  });
-  const mainEl = wrapper.querySelector(".item-main") as HTMLDivElement;
-  mainEl.appendChild(checkbox);
-
-  return wrapper;
-}
-
-function buildColorStyleCard(item: UiColorStyle) {
-  const wrapper = document.createElement("article");
-  wrapper.className = "item";
-  wrapper.title = rgbaLabel(item.value);
-
-  wrapper.innerHTML = `
-    <div class="item-line">
-      <div class="color-chip" style="background:rgba(${Math.round(item.value.r * 255)},${Math.round(item.value.g * 255)},${Math.round(item.value.b * 255)},${item.value.a})" aria-hidden="true"></div>
-      <div class="item-main style-main">
-        <input class="item-name-input" aria-label="${escapeHtml(t("aria_name_color_style", state.locale))}" value="${escapeHtml(item.name)}" />
-        <div class="item-value">${escapeHtml(rgbaLabel(item.value))}</div>
-        <div class="item-occurrences">${item.occurrences}×</div>
-      </div>
-    </div>
-    <div class="item-meta">
-      <span class="badge badge-style">${escapeHtml(t("badge_color_style", state.locale).toUpperCase())}</span>
-      <span class="badge">${escapeHtml(item.category)}</span>
-    </div>
-  `;
-
-  const input = wrapper.querySelector(".item-name-input") as HTMLInputElement;
-  input.addEventListener("input", (e: Event) => {
-    item.name = (e.target as HTMLInputElement).value;
-    checkbox.setAttribute("aria-label", `${t("checkbox_include", state.locale)}: ${item.name}`);
-  });
-
-  const checkbox = document.createElement("input");
-  checkbox.type = "checkbox";
-  checkbox.checked = item.include;
-  checkbox.setAttribute("aria-label", `${t("checkbox_include", state.locale)}: ${item.name}`);
-  checkbox.style.cssText = "width:14px;height:14px;padding:0;cursor:pointer;";
-  checkbox.addEventListener("change", (e: Event) => {
-    item.include = (e.target as HTMLInputElement).checked;
-    syncCreateActions();
-  });
-  const mainEl = wrapper.querySelector(".item-main") as HTMLDivElement;
-  mainEl.appendChild(checkbox);
-
-  return wrapper;
-}
-
-function buildEffectStyleCard(item: UiEffectStyle) {
-  const wrapper = document.createElement("article");
-  wrapper.className = "item";
-  wrapper.title = summarizeEffects(item.effects);
-
-  wrapper.innerHTML = `
-    <div class="item-line">
-      <div class="item-main style-main">
-        <input class="item-name-input" aria-label="${escapeHtml(t("aria_name_effect_style", state.locale))}" value="${escapeHtml(item.name)}" />
-        <div class="item-value">${escapeHtml(summarizeEffects(item.effects))}</div>
-        <div class="item-occurrences">${item.occurrences}×</div>
-      </div>
-    </div>
-    <div class="item-meta">
-      <span class="badge badge-style">${escapeHtml(t("badge_effect_style", state.locale).toUpperCase())}</span>
-      <span class="badge">${escapeHtml(item.category)}</span>
-    </div>
-  `;
-
-  const input = wrapper.querySelector(".item-name-input") as HTMLInputElement;
-  input.addEventListener("input", (e: Event) => {
-    item.name = (e.target as HTMLInputElement).value;
-    checkbox.setAttribute("aria-label", `${t("checkbox_include", state.locale)}: ${item.name}`);
-  });
-
-  const checkbox = document.createElement("input");
-  checkbox.type = "checkbox";
-  checkbox.checked = item.include;
-  checkbox.setAttribute("aria-label", `${t("checkbox_include", state.locale)}: ${item.name}`);
-  checkbox.style.cssText = "width:14px;height:14px;padding:0;cursor:pointer;";
-  checkbox.addEventListener("change", (e: Event) => {
-    item.include = (e.target as HTMLInputElement).checked;
-    syncCreateActions();
-  });
-  const mainEl = wrapper.querySelector(".item-main") as HTMLDivElement;
-  mainEl.appendChild(checkbox);
-
-  return wrapper;
-}
 
 // ── Utility ───────────────────────────────────────────────────────────────────
-function groupItemsByType(items: UiItem[]) {
-  return items.reduce(
-    (acc, item) => {
-      acc[item.group].push(item);
-      return acc;
-    },
-    { colors: [] as UiItem[], texts: [] as UiItem[], sizes: [] as UiItem[] }
-  );
-}
 
 function persistPrefs() {
   scheduleImpactPreview();
@@ -1856,18 +1452,7 @@ function syncWindowToggleLabel() {
   windowToggleButtonEl.setAttribute("aria-pressed", String(state.isMaximized));
 }
 
-function getValueLabel(item: UiItem) {
-  if (item.type === "COLOR") {
-    return rgbaLabel(item.value as { r: number; g: number; b: number; a: number });
-  }
-  return String(item.value);
-}
 
-function getSourceSummary(sources: string[]) {
-  if (sources.length === 0) return t("source_none", state.locale);
-  if (sources.length === 1) return sources[0];
-  return `${sources[0]} ${t("source_more", state.locale, { count: sources.length - 1 })}`;
-}
 
 
 
