@@ -217,3 +217,25 @@ export const state: {
   activeTab: "colors" as ActiveTab,
   locale: "en"
 };
+
+/** Requests sent to the plugin backend and still waiting for an answer. */
+export const requests = {
+  next: 0,
+  pending: new Set<number>(),
+  activeScan: undefined as number | undefined,
+  scanRecoveryTimer: undefined as number | undefined,
+};
+
+/** The creation preview: which request is current and whether its result allows creating. */
+export const preview = {
+  requestId: 0,
+  valid: false,
+  entryCount: undefined as number | undefined,
+  timer: undefined as number | undefined,
+  recoveryTimer: undefined as number | undefined,
+};
+
+/** Pending timers of the review lists. */
+export const review = {
+  searchTimer: undefined as number | undefined,
+};

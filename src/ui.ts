@@ -3,24 +3,21 @@ import { buildVariablePlan } from "./variable-plan";
 import { formatPlanError } from "./plan-errors";
 import { guideText } from "./guide-i18n";
 import { numericPurpose, primitiveName, type NamingMode } from "./naming";
-let nextRequestId = 0;
-const pendingRequests = new Set<number>();
-let activeScanRequestId: number | undefined;
-let scanRecoveryTimer: number | undefined;
 
-function finishScan(requestId = activeScanRequestId) {
-  if (requestId === undefined || requestId !== activeScanRequestId) return;
-  pendingRequests.delete(requestId);
-  activeScanRequestId = undefined;
-  if (scanRecoveryTimer !== undefined) window.clearTimeout(scanRecoveryTimer);
-  scanRecoveryTimer = undefined;
-  if (!pendingRequests.size) setBusy(false);
+function finishScan(requestId = requests.activeScan) {
+  if (requestId === undefined || requestId !== requests.activeScan) return;
+  requests.pending.delete(requestId);
+  requests.activeScan = undefined;
+  if (requests.scanRecoveryTimer !== undefined) window.clearTimeout(requests.scanRecoveryTimer);
+  requests.scanRecoveryTimer = undefined;
+  if (!requests.pending.size) setBusy(false);
 }
 import { buildAuditReport, consistencyScore } from "./audit";
 import { buildTokenTree, exportFileInfo, formatTokens, type ExportFormat } from "./export-tokens";
 import { type Locale, SUPPORTED_LOCALES, LOCALE_LABELS, t } from "./i18n";
 import { escapeHtml } from "./ui-format";
 import { downloadText } from "./ui-dom";
+import { renderPreviewEntries } from "./ui-preview";
 import { initAudit, renderAuditReport } from "./ui-audit";
 import { initPresets, syncPresetSelect, syncSegments } from "./ui-presets";
 import { initAbout, renderHowToUse, renderWhatsNew, syncAboutDate } from "./ui-about";
@@ -31,13 +28,8 @@ import { clusterColors, type ColorValue, type SnapMode } from "./shared";
 declare const PLUGIN_VERSION: string;
 declare const PLUGIN_BUILD_DATE: string;
 
-import { actionTargetEls, advancedOptionsEl, autoScanSelectionEl, backButtonEl, collectionSelectEl, colorAliasEnabledEl, colorToleranceEl, colorsItemsEl, colorsStylesEl, createApplyButtonEl, createButtonEl, creationEmptyEl, designGuidePanelEl, effectsStylesEl, exportButtonEl, exportFormatEl, generateButtonEl, gridBaseUnitFieldEl, gridBaseUnitSelectEl, gridConfigRowEl, gridCustomStepsEl, gridEnabledEl, gridSnapModeSelectEl, guideResultEl, guideSections, guideStatusEl, localeSelectEl, matchExistingEl, modeSelectEl, namingHelpEl, namingModeEl, newCollectionNameEl, newModeNameEl, nextButtonEl, previewEl, repeatedOnlyEl, resultEl, reviewCountEl, scaleSnapEl, scanButtonEl, scanPageButtonEl, searchEl, selectAllVisibleEl, selectNoneVisibleEl, sizesItemsEl, state, statusDotEl, statusTextEl, step1IndicatorEl, step2IndicatorEl, step3IndicatorEl, step4IndicatorEl, stepPanel1El, stepPanel2El, stepPanel3El, stepPanel4El, summaryEl, tabButtonEls, tabColorsEl, tabEffectsEl, tabPanelEls, tabSizesEl, tabTypographyEl, toastEl, typographyDiagnosticsEl, typographyItemsEl, typographyStylesEl, windowToggleButtonEl, type ActionTarget, type ActiveTab, type ToastLevel, type UiColorStyle, type UiEffectStyle, type UiItem, type UiPrefs, type UiTextStyle } from "./ui-context";
+import { preview, requests, review, actionTargetEls, advancedOptionsEl, autoScanSelectionEl, backButtonEl, collectionSelectEl, colorAliasEnabledEl, colorToleranceEl, colorsItemsEl, colorsStylesEl, createApplyButtonEl, createButtonEl, creationEmptyEl, designGuidePanelEl, effectsStylesEl, exportButtonEl, exportFormatEl, generateButtonEl, gridBaseUnitFieldEl, gridBaseUnitSelectEl, gridConfigRowEl, gridCustomStepsEl, gridEnabledEl, gridSnapModeSelectEl, guideResultEl, guideSections, guideStatusEl, localeSelectEl, matchExistingEl, modeSelectEl, namingHelpEl, namingModeEl, newCollectionNameEl, newModeNameEl, nextButtonEl, previewEl, repeatedOnlyEl, resultEl, reviewCountEl, scaleSnapEl, scanButtonEl, scanPageButtonEl, searchEl, selectAllVisibleEl, selectNoneVisibleEl, sizesItemsEl, state, statusDotEl, statusTextEl, step1IndicatorEl, step2IndicatorEl, step3IndicatorEl, step4IndicatorEl, stepPanel1El, stepPanel2El, stepPanel3El, stepPanel4El, summaryEl, tabButtonEls, tabColorsEl, tabEffectsEl, tabPanelEls, tabSizesEl, tabTypographyEl, toastEl, typographyDiagnosticsEl, typographyItemsEl, typographyStylesEl, windowToggleButtonEl, type ActionTarget, type ActiveTab, type ToastLevel, type UiColorStyle, type UiEffectStyle, type UiItem, type UiPrefs, type UiTextStyle } from "./ui-context";
 
-let previewRequestId = 0;
-let previewValid = false;
-let previewEntryCount: number | undefined;
-let previewTimer: number | undefined;
-let previewRecoveryTimer: number | undefined;
 
 // ── i18n ──────────────────────────────────────────────────────────────────────
 function detectLocale(): Locale {
@@ -479,18 +471,13 @@ windowToggleButtonEl.addEventListener("click", () => {
 });
 
 // ── Plugin message handler ────────────────────────────────────────────────────
-window.addEventListener("message", (event: MessageEvent) => {
-  const message = event.data.pluginMessage;
-  if (!message) {
-    return;
-  }
-
-  if (message.type === "guide-progress") {
-    if (!pendingRequests.has(message.requestId)) return;
+const messageHandlers: Record<string, (message: any) => void> = {
+  "guide-progress"(message) {
+    if (!requests.pending.has(message.requestId)) return;
     guideStatusEl.textContent = message.message; return;
-  }
-  if (message.type === "guide-summary") {
-    if (!pendingRequests.has(message.requestId)) return;
+  },
+  "guide-summary"(message) {
+    if (!requests.pending.has(message.requestId)) return;
     guideStatusEl.textContent = "";
     const summary = document.createElement("p"); summary.textContent = guideText(message.failed ? "failed" : "result", state.locale, { count: message.count }); guideResultEl.append(summary);
     if (Array.isArray(message.missingFonts) && message.missingFonts.length) {
@@ -500,61 +487,25 @@ window.addEventListener("message", (event: MessageEvent) => {
       guideResultEl.append(list);
     }
     return;
-  }
-
-  if (message.type === "creation-preview") {
-    if (message.requestId !== previewRequestId) return;
+  },
+  "creation-preview"(message) {
+    if (message.requestId !== preview.requestId) return;
     clearPreviewRecovery();
-    previewValid = !message.error;
-    previewEntryCount = message.error ? undefined : message.entries.length;
+    preview.valid = !message.error;
+    preview.entryCount = message.error ? undefined : message.entries.length;
     previewEl.replaceChildren();
     if (message.error) { showPreviewRecovery(formatPlanError(message.errorDetail ?? message.error, state.locale)); }
     else {
-      const entries = message.entries as Array<{name:string;action:string;primitive?:string;linked?:string}>;
-      const counts = { create: 0, reuse: 0, update: 0, link: 0 };
-      entries.forEach(entry => { counts[entry.action as keyof typeof counts]++; });
-      const summary = document.createElement("p");
-      summary.textContent = t("preview_counts", state.locale, counts) + (counts.link ? " " + t("preview_linked", state.locale, counts) : ""); previewEl.append(summary);
-      const included = state.items.filter(item => item.include);
-      const bound = included.reduce((n, item) => n + item.bindings.length, 0);
-      const layers = new Set(included.flatMap(item => item.bindings.map(binding => binding.nodeId))).size;
-      if (bound > 0) {
-        const apply = document.createElement("p");
-        apply.textContent = t("preview_apply_impact", state.locale, { bindings: bound, layers });
-        previewEl.append(apply);
-      }
-      const details = document.createElement("details"); details.className = "disclosure";
-      const title = document.createElement("summary"); title.textContent = t("preview_details", state.locale); details.append(title);
-      const list = document.createElement("div");
-      let populated = false;
-      details.addEventListener("toggle", () => {
-        if (!details.open || populated) return;
-        populated = true;
-        const cell = (tag: string, text: string) => { const el = document.createElement(tag); el.textContent = text; return el; };
-        const head = () => {
-          const row = document.createElement("tr");
-          row.append(cell("th", t("preview_col_status", state.locale)), cell("th", t("preview_col_variable", state.locale)), cell("th", t("preview_col_target", state.locale)));
-          return row;
-        };
-        renderPagedList(entries, list, entry => {
-          const row = document.createElement("tr");
-          const status = document.createElement("td"), pill = cell("span", t("preview_" + entry.action, state.locale));
-          pill.className = "status-pill"; pill.dataset.action = entry.action; status.append(pill);
-          row.append(status, cell("td", entry.name), cell("td", entry.linked ?? entry.primitive ?? ""));
-          return row;
-        }, "table", 100, head);
-
-      });
-      details.append(list); previewEl.append(details);
+      renderPreviewEntries(message.entries);
     }
     syncCreateActions(); return;
-  }
-  if (message.type === "mode-base-set") { modeStatusEl.textContent = t("mode_base_set", state.locale, message); return; }
-  if (message.type === "mode-values-result") {
+  },
+  "mode-base-set"(message) { modeStatusEl.textContent = t("mode_base_set", state.locale, message); return; },
+  "mode-values-result"(message) {
     modeStatusEl.textContent = message.error ? t(message.error, state.locale) : t("mode_result", state.locale, message);
     return;
-  }
-  if (message.type === "journal-state") {
+  },
+  "journal-state"(message) {
     document.getElementById("undoApplyNotice")?.remove();
     if (message.count > 0) {
       const undo = document.createElement("button");
@@ -566,16 +517,16 @@ window.addEventListener("message", (event: MessageEvent) => {
       notice.append(text, undo); resultEl.append(notice);
     }
     return;
-  }
-  if (message.type === "undo-result") {
+  },
+  "undo-result"(message) {
     const p = document.createElement("p"); p.textContent = t("undo_result", state.locale, message); resultEl.append(p); return;
-  }
-  if (message.type === "creation-summary") {
+  },
+  "creation-summary"(message) {
     const p = document.createElement("p"); p.textContent = t("result_counts", state.locale, message); resultEl.append(p); return;
-  }
-  if (message.type === "operation-complete") {
-    if (message.requestId === activeScanRequestId) finishScan(message.requestId);
-    if (!pendingRequests.has(message.requestId)) return;
+  },
+  "operation-complete"(message) {
+    if (message.requestId === requests.activeScan) finishScan(message.requestId);
+    if (!requests.pending.has(message.requestId)) return;
     if (Array.isArray(message.failures) && message.failures.length) {
       const details = document.createElement("details"); details.className = "disclosure"; details.open = true;
       const title = document.createElement("summary"); title.textContent = t("application_failures", state.locale, {count:message.failures.length}); details.append(title);
@@ -583,25 +534,23 @@ window.addEventListener("message", (event: MessageEvent) => {
       message.failures.forEach((failure: {target:string;field:string;reason:string}) => {const li=document.createElement("li");li.textContent=`${failure.target} · ${failure.field}: ${failure.reason}`;list.append(li);});
       details.append(list); resultEl.append(details);
     }
-    pendingRequests.delete(message.requestId);
-    if (!pendingRequests.size) { setBusy(false); scheduleImpactPreview(); }
+    requests.pending.delete(message.requestId);
+    if (!requests.pending.size) { setBusy(false); scheduleImpactPreview(); }
     return;
-  }
-
-  if (message.type === "scan-large") {
-    finishScan(typeof message.requestId === "number" ? message.requestId : activeScanRequestId);
+  },
+  "scan-large"(message) {
+    finishScan(typeof message.requestId === "number" ? message.requestId : requests.activeScan);
     summaryEl.replaceChildren();
     const text = document.createElement("span"); text.textContent = t("scan_large_warning", state.locale, { layers: message.layers });
     const proceed = document.createElement("button"); proceed.className = "btn-ghost"; proceed.style.width = "auto"; proceed.textContent = t("scan_large_proceed", state.locale);
     proceed.addEventListener("click", () => requestPageScan(true));
     summaryEl.append(text, document.createTextNode(" "), proceed);
     return;
-  }
-
-  if (message.type === "scan-result") {
+  },
+  "scan-result"(message) {
     // A scan response is itself proof that the read-only operation has ended.
     // The fallback also supports a running backend from an older plugin build.
-    finishScan(typeof message.requestId === "number" ? message.requestId : activeScanRequestId);
+    finishScan(typeof message.requestId === "number" ? message.requestId : requests.activeScan);
     const hasRepeatedItems = message.repeatedCount > 0;
     state.forcedShowAll = !hasRepeatedItems;
     const reviewKey = (item: UiItem) => item.bindings?.map(binding => [binding.nodeId, binding.field, binding.paintIndex ?? ""].join(":")).sort().join("|") || item.id;
@@ -637,57 +586,49 @@ window.addEventListener("message", (event: MessageEvent) => {
       stepTo(2);
     }
     return;
-  }
-
-  if (message.type === "text-styles-result") {
+  },
+  "text-styles-result"(message) {
     state.textStyles = Array.isArray(message.textStyles)
       ? message.textStyles.map((s: UiTextStyle) => ({ ...s, include: s.include ?? true }))
       : [];
     state.textStyleDiagnostics = message.textStyleDiagnostics ?? state.textStyleDiagnostics;
     render();
     return;
-  }
-
-  if (message.type === "color-styles-result") {
+  },
+  "color-styles-result"(message) {
     state.colorStyles = Array.isArray(message.colorStyles)
       ? message.colorStyles.map((s: UiColorStyle) => ({ ...s, include: s.include ?? true }))
       : [];
     render();
     return;
-  }
-
-  if (message.type === "effect-styles-result") {
+  },
+  "effect-styles-result"(message) {
     state.effectStyles = Array.isArray(message.effectStyles)
       ? message.effectStyles.map((s: UiEffectStyle) => ({ ...s, include: s.include ?? true }))
       : [];
     render();
     return;
-  }
-
-  if (message.type === "prefs-loaded") {
+  },
+  "prefs-loaded"(message) {
     applyPrefs(message.prefs as Partial<UiPrefs>);
     return;
-  }
-
-  if (message.type === "collections-loaded") {
+  },
+  "collections-loaded"(message) {
     state.collections = Array.isArray(message.collections) ? message.collections : [];
     renderCollectionOptions();
     return;
-  }
-
-  if (message.type === "backend-ready") {
+  },
+  "backend-ready"(message) {
     showToast("info", t("toast_plugin_ready", state.locale));
     return;
-  }
-
-  if (message.type === "selection-updated") {
+  },
+  "selection-updated"(message) {
     if (message.selectionCount === 0 && state.items.length === 0) {
       statusTextEl.textContent = t("status_nothing_selected", state.locale);
     }
     return;
-  }
-
-  if (message.type === "action-feedback") {
+  },
+  "action-feedback"(message) {
     if (message.level === "error" && state.currentStep === 4) { const p = document.createElement("p"); p.textContent = message.message; guideResultEl.append(p); }
     if (message.level === "error") { const p=document.createElement("p");p.textContent=message.message;resultEl.append(p); }
     if (state.busy) statusTextEl.textContent = message.message as string;
@@ -695,13 +636,19 @@ window.addEventListener("message", (event: MessageEvent) => {
     if (message.level === "error") {
       statusTextEl.textContent = t("status_something_wrong", state.locale);
     }
-  }
+  },
+};
+
+window.addEventListener("message", (event: MessageEvent) => {
+  const message = event.data.pluginMessage;
+  // Own properties only: a message type such as "toString" must not reach Object.prototype.
+  if (!message || !Object.prototype.hasOwnProperty.call(messageHandlers, message.type)) return;
+  messageHandlers[message.type](message);
 });
 
-let searchRenderTimer: number | undefined;
 searchEl.addEventListener("input", () => {
-  if (searchRenderTimer !== undefined) window.clearTimeout(searchRenderTimer);
-  searchRenderTimer = window.setTimeout(() => { searchRenderTimer = undefined; render(); }, 180);
+  if (review.searchTimer !== undefined) window.clearTimeout(review.searchTimer);
+  review.searchTimer = window.setTimeout(() => { review.searchTimer = undefined; render(); }, 180);
 });
 
 // ── Pref listeners ────────────────────────────────────────────────────────────
@@ -806,8 +753,8 @@ syncStepUI();
 // ── Render ────────────────────────────────────────────────────────────────────
 function render() {
   renderAuditReport(hasResults(), projectedScore);
-  if (searchRenderTimer !== undefined) window.clearTimeout(searchRenderTimer);
-  searchRenderTimer = undefined;
+  if (review.searchTimer !== undefined) window.clearTimeout(review.searchTimer);
+  review.searchTimer = undefined;
   renderTextStyleDiagnostics();
   updateTabCounts();
   updateReviewCount();
@@ -1038,38 +985,38 @@ function applyPrefs(prefs: Partial<UiPrefs>) {
 
 function scheduleImpactPreview() {
   clearPreviewRecovery();
-  previewValid = false;
-  previewEntryCount = undefined;
-  previewRequestId = ++nextRequestId;
+  preview.valid = false;
+  preview.entryCount = undefined;
+  preview.requestId = ++requests.next;
   syncCreateActions();
-  if (previewTimer !== undefined) window.clearTimeout(previewTimer);
-  if (state.currentStep === 3 && !state.busy) previewTimer = window.setTimeout(requestImpactPreview, 150);
+  if (preview.timer !== undefined) window.clearTimeout(preview.timer);
+  if (state.currentStep === 3 && !state.busy) preview.timer = window.setTimeout(requestImpactPreview, 150);
 }
 function requestImpactPreview() {
-  if (previewTimer !== undefined) window.clearTimeout(previewTimer);
-  previewTimer = undefined;
+  if (preview.timer !== undefined) window.clearTimeout(preview.timer);
+  preview.timer = undefined;
   clearPreviewRecovery();
-  if (!getSelectedActionTargets().includes("variables") || !state.items.some(item => item.include)) { previewEl.textContent = t(getSelectedActionTargets().includes("variables") ? "preview_no_variables" : "preview_variables_only", state.locale); previewValid = true; previewEntryCount = 0; syncCreateActions(); return; }
-  previewValid = false; syncCreateActions();
+  if (!getSelectedActionTargets().includes("variables") || !state.items.some(item => item.include)) { previewEl.textContent = t(getSelectedActionTargets().includes("variables") ? "preview_no_variables" : "preview_variables_only", state.locale); preview.valid = true; preview.entryCount = 0; syncCreateActions(); return; }
+  preview.valid = false; syncCreateActions();
   previewEl.setAttribute("aria-busy", "true");
   previewEl.textContent = t("preview_loading", state.locale);
-  previewRequestId = ++nextRequestId;
-  const requestId = previewRequestId;
-  previewRecoveryTimer = window.setTimeout(() => {
-    if (previewRequestId !== requestId) return;
-    previewRecoveryTimer = undefined;
-    previewRequestId = ++nextRequestId;
-    previewValid = false;
+  preview.requestId = ++requests.next;
+  const requestId = preview.requestId;
+  preview.recoveryTimer = window.setTimeout(() => {
+    if (preview.requestId !== requestId) return;
+    preview.recoveryTimer = undefined;
+    preview.requestId = ++requests.next;
+    preview.valid = false;
     showPreviewRecovery(t("preview_timeout", state.locale));
     syncCreateActions();
   }, 15000);
-  sendPluginMessage({ type: "preview-variables", requestId: previewRequestId, collectionName: getCollectionName(), modeName: getModeName(), bindToSelection: false, items: state.items, ...getPlanOptions() });
+  sendPluginMessage({ type: "preview-variables", requestId: preview.requestId, collectionName: getCollectionName(), modeName: getModeName(), bindToSelection: false, items: state.items, ...getPlanOptions() });
 }
 
 function clearPreviewRecovery() {
   previewEl.setAttribute("aria-busy", "false");
-  if (previewRecoveryTimer !== undefined) window.clearTimeout(previewRecoveryTimer);
-  previewRecoveryTimer = undefined;
+  if (preview.recoveryTimer !== undefined) window.clearTimeout(preview.recoveryTimer);
+  preview.recoveryTimer = undefined;
 }
 
 function showPreviewRecovery(message: string) {
@@ -1120,7 +1067,7 @@ function requestEffectStyleCreation(applyToSelection: boolean) {
 
 function requestSelectedCreation(applyToSelection: boolean) {
   const targets = getNonEmptyCreationTargets();
-  if (targets.includes("variables") && !previewValid) { requestImpactPreview(); return; }
+  if (targets.includes("variables") && !preview.valid) { requestImpactPreview(); return; }
   resultEl.replaceChildren();
   if (targets.length === 0) {
     showToast("warning", t("creation_empty", state.locale));
@@ -1145,7 +1092,7 @@ function syncCreateActions() {
   const hasSelection = targets.length > 0;
   creationEmptyEl.classList.toggle("hidden", hasSelection);
   if (!state.busy) {
-    const invalid = targets.includes("variables") && !previewValid;
+    const invalid = targets.includes("variables") && !preview.valid;
     createButtonEl.disabled = !hasSelection || invalid;
     createApplyButtonEl.disabled = !hasSelection || invalid;
   }
@@ -1153,7 +1100,7 @@ function syncCreateActions() {
 
 function getNonEmptyCreationTargets(): ActionTarget[] {
   return getSelectedActionTargets().filter(target => {
-    if (target === "variables") return state.items.some(item => item.include) && (!previewValid || previewEntryCount !== 0);
+    if (target === "variables") return state.items.some(item => item.include) && (!preview.valid || preview.entryCount !== 0);
     const styles = target === "text-styles" ? state.textStyles : target === "color-styles" ? state.colorStyles : state.effectStyles;
     return styles.some(item => item.include);
   });
@@ -1283,14 +1230,14 @@ function renderTextStyleDiagnostics() {
 
 function sendPluginMessage(message: Record<string, unknown>) {
   if (["scan-selection", "create-variables", "create-text-styles", "create-color-styles", "create-effect-styles", "generate-design-system"].includes(String(message.type))) {
-    message.requestId = ++nextRequestId;
-    pendingRequests.add(nextRequestId);
+    message.requestId = ++requests.next;
+    requests.pending.add(requests.next);
     if (message.type === "scan-selection") {
-      activeScanRequestId = nextRequestId;
-      if (scanRecoveryTimer !== undefined) window.clearTimeout(scanRecoveryTimer);
-      const scanId = activeScanRequestId;
-      scanRecoveryTimer = window.setTimeout(() => {
-        if (activeScanRequestId !== scanId) return;
+      requests.activeScan = requests.next;
+      if (requests.scanRecoveryTimer !== undefined) window.clearTimeout(requests.scanRecoveryTimer);
+      const scanId = requests.activeScan;
+      requests.scanRecoveryTimer = window.setTimeout(() => {
+        if (requests.activeScan !== scanId) return;
         finishScan(scanId);
         showToast("warning", t("scan_timeout", state.locale));
       }, 15000);
