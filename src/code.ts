@@ -884,121 +884,79 @@ function finalizeStyleCreation(
   postFeedback("success", message);
 }
 
-async function createTextStyles(payload: CreateTextStylesPayload) {
-  const candidates = selectReviewedCandidates(collectTextStyleCandidates(), payload.styles);
+type StyleLookup = Awaited<ReturnType<typeof getStyleVariableLookup>>;
+
+/** What differs between text, color and effect styles; the creation flow itself is shared. */
+type StyleKind<C extends { key: string; name: string }, S extends LocalStyle> = {
+  label: "label_text_styles" | "label_color_styles" | "label_effect_styles";
+  candidates: () => C[];
+  localStyles: () => Promise<S[]>;
+  create: () => S;
+  /** Runs before a style is created (for example, loading its font). */
+  prepare?: (candidate: C) => Promise<void>;
+  fill: (style: S, candidate: C, lookup: StyleLookup) => void;
+  applyToSelection: (candidates: C[], styles: Map<string, S>) => Promise<number>;
+};
+
+async function createStyles<C extends { key: string; name: string }, S extends LocalStyle>(
+  kind: StyleKind<C, S>,
+  payload: { styles?: Array<{ key: string; name: string }>; applyToSelection: boolean },
+) {
+  const candidates = selectReviewedCandidates(kind.candidates(), payload.styles);
   const renamedStyles = getRenamedStyleMap(payload.styles);
   if (candidates.length === 0) {
-    warnNoStyleCandidates("label_typography_styles");
+    warnNoStyleCandidates(kind.label);
     return;
   }
 
-  const existingStyles = getLocalStylesByName(await figma.getLocalTextStylesAsync());
-  const createdStyles = new Map<string, TextStyle>();
+  const existingStyles = getLocalStylesByName(await kind.localStyles());
+  const createdStyles = new Map<string, S>();
   const variableLookup = await getStyleVariableLookup();
   let created = 0;
   let reused = 0;
 
   for (const candidate of candidates) {
-    await loadFont(candidate.signature.fontName);
+    await kind.prepare?.(candidate);
     const styleName = renamedStyles.get(candidate.key)?.trim() || candidate.name;
-    const result = getOrCreateStyleByName(existingStyles, styleName, () => figma.createTextStyle());
-    const style = result.style;
-
-    if (result.created) {
-      created += 1;
-    } else {
-      reused += 1;
-    }
-
-    applyTextStyleSignature(style, candidate.signature);
-    bindVariablesToTextStyle(style, candidate, variableLookup);
-    createdStyles.set(candidate.key, style);
+    const result = getOrCreateStyleByName(existingStyles, styleName, kind.create);
+    if (result.created) created += 1; else reused += 1;
+    kind.fill(result.style, candidate, variableLookup);
+    createdStyles.set(candidate.key, result.style);
   }
 
-  let applied = 0;
-  if (payload.applyToSelection) {
-    applied = await applyTextStylesToSelection(candidates, createdStyles);
-  }
-
-  finalizeStyleCreation("label_text_styles", created, reused, applied, payload.applyToSelection);
-
+  const applied = payload.applyToSelection ? await kind.applyToSelection(candidates, createdStyles) : 0;
+  finalizeStyleCreation(kind.label, created, reused, applied, payload.applyToSelection);
 }
 
-async function createColorStyles(payload: CreateColorStylesPayload) {
-  const candidates = selectReviewedCandidates(collectColorStyleCandidatesFromNodes(currentSelection().filter(isAllowedSelectionNode)), payload.styles);
-  const renamedStyles = getRenamedStyleMap(payload.styles);
-  if (candidates.length === 0) {
-    warnNoStyleCandidates("label_color_styles");
-    return;
-  }
+const selectedNodes = () => currentSelection().filter(isAllowedSelectionNode);
 
-  const existingStyles = getLocalStylesByName(await figma.getLocalPaintStylesAsync());
-  const createdStyles = new Map<string, PaintStyle>();
-  const variableLookup = await getStyleVariableLookup();
-  let created = 0;
-  let reused = 0;
+const createTextStyles = (payload: CreateTextStylesPayload) => createStyles<TextStyleCandidate, TextStyle>({
+  label: "label_text_styles",
+  candidates: collectTextStyleCandidates,
+  localStyles: () => figma.getLocalTextStylesAsync(),
+  create: () => figma.createTextStyle(),
+  prepare: (candidate) => loadFont(candidate.signature.fontName),
+  fill: (style, candidate, lookup) => { applyTextStyleSignature(style, candidate.signature); bindVariablesToTextStyle(style, candidate, lookup); },
+  applyToSelection: applyTextStylesToSelection,
+}, payload);
 
-  for (const candidate of candidates) {
-    const styleName = renamedStyles.get(candidate.key)?.trim() || candidate.name;
-    const result = getOrCreateStyleByName(existingStyles, styleName, () => figma.createPaintStyle());
-    const style = result.style;
+const createColorStyles = (payload: CreateColorStylesPayload) => createStyles<ColorStyleCandidate, PaintStyle>({
+  label: "label_color_styles",
+  candidates: () => collectColorStyleCandidatesFromNodes(selectedNodes()),
+  localStyles: () => figma.getLocalPaintStylesAsync(),
+  create: () => figma.createPaintStyle(),
+  fill: (style, candidate, lookup) => { style.paints = buildPaintStylePaints(candidate, lookup); },
+  applyToSelection: applyColorStylesToSelection,
+}, payload);
 
-    if (result.created) {
-      created += 1;
-    } else {
-      reused += 1;
-    }
-
-    style.paints = buildPaintStylePaints(candidate, variableLookup);
-    createdStyles.set(candidate.key, style);
-  }
-
-  let applied = 0;
-  if (payload.applyToSelection) {
-    applied = await applyColorStylesToSelection(candidates, createdStyles);
-  }
-
-  finalizeStyleCreation("label_color_styles", created, reused, applied, payload.applyToSelection);
-
-}
-
-async function createEffectStyles(payload: CreateEffectStylesPayload) {
-  const candidates = selectReviewedCandidates(collectEffectStyleCandidatesFromNodes(currentSelection().filter(isAllowedSelectionNode)), payload.styles);
-  const renamedStyles = getRenamedStyleMap(payload.styles);
-  if (candidates.length === 0) {
-    warnNoStyleCandidates("label_effect_styles");
-    return;
-  }
-
-  const existingStyles = getLocalStylesByName(await figma.getLocalEffectStylesAsync());
-  const createdStyles = new Map<string, EffectStyle>();
-  const variableLookup = await getStyleVariableLookup();
-  let created = 0;
-  let reused = 0;
-
-  for (const candidate of candidates) {
-    const styleName = renamedStyles.get(candidate.key)?.trim() || candidate.name;
-    const result = getOrCreateStyleByName(existingStyles, styleName, () => figma.createEffectStyle());
-    const style = result.style;
-
-    if (result.created) {
-      created += 1;
-    } else {
-      reused += 1;
-    }
-
-    style.effects = buildEffectStyleEffects(candidate, variableLookup);
-    createdStyles.set(candidate.key, style);
-  }
-
-  let applied = 0;
-  if (payload.applyToSelection) {
-    applied = await applyEffectStylesToSelection(candidates, createdStyles);
-  }
-
-  finalizeStyleCreation("label_effect_styles", created, reused, applied, payload.applyToSelection);
-
-}
+const createEffectStyles = (payload: CreateEffectStylesPayload) => createStyles<EffectStyleCandidate, EffectStyle>({
+  label: "label_effect_styles",
+  candidates: () => collectEffectStyleCandidatesFromNodes(selectedNodes()),
+  localStyles: () => figma.getLocalEffectStylesAsync(),
+  create: () => figma.createEffectStyle(),
+  fill: (style, candidate, lookup) => { style.effects = buildEffectStyleEffects(candidate, lookup); },
+  applyToSelection: applyEffectStylesToSelection,
+}, payload);
 
 function bindVariablesToSelection(items: VariableDraft[], variableMap: Map<string, Variable>): number {
   const nodes = new Map(flattenSelection(currentSelection()).map(entry => [entry.node.id, entry.node]));
