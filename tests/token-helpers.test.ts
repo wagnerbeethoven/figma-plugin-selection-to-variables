@@ -738,3 +738,12 @@ test("semantic numeric names do not repeat the purpose word", () => {
   assert.equal(suggestedName("semantic", "FLOAT", "shape/radius", 12, ["Button", "Primary"]), "semantic/radius/button/primary");
   assert.equal(suggestedName("semantic", "FLOAT", "layout/gap", 8, ["Card"]), "semantic/spacing/card/gap", "other purposes are unchanged");
 });
+
+test("review applies the default checkbox only to items that were not seen before", () => {
+  const incoming = [{ name: "a", value: 1, type: "STRING" }, { name: "b", value: 2, type: "FLOAT" }];
+  const first = reconcileReview(incoming, [], item => item.name, item => item.type !== "STRING");
+  assert.deepEqual(first.map(i => i.include), [false, true]);
+  const checked = first.map(i => (i.name === "a" ? { ...i, include: true } : i));
+  const again = reconcileReview(incoming, checked, item => item.name, item => item.type !== "STRING");
+  assert.deepEqual(again.map(i => i.include), [true, true], "a choice made by the user survives a rescan");
+});

@@ -569,7 +569,9 @@ const messageHandlers: Record<string, (message: any) => void> = {
     const hasRepeatedItems = message.repeatedCount > 0;
     state.forcedShowAll = !hasRepeatedItems;
     const reviewKey = (item: UiItem) => item.bindings?.map(binding => [binding.nodeId, binding.field, binding.paintIndex ?? ""].join(":")).sort().join("|") || item.id;
-    state.items = reconcileReview(message.items as UiItem[], state.items, reviewKey);
+    // In semantic naming, text content starts unchecked: hundreds of interface strings are rarely useful as tokens.
+    const semanticNaming = namingModeEl.value === "semantic";
+    state.items = reconcileReview(message.items as UiItem[], state.items, reviewKey, item => !(semanticNaming && item.type === "STRING"));
     state.colorStyles = reconcileReview(Array.isArray(message.colorStyles) ? message.colorStyles : [], state.colorStyles, (item: UiColorStyle) => item.key);
     state.effectStyles = reconcileReview(Array.isArray(message.effectStyles) ? message.effectStyles : [], state.effectStyles, (item: UiEffectStyle) => item.key);
     state.textStyles = reconcileReview(Array.isArray(message.textStyles) ? message.textStyles : [], state.textStyles, (item: UiTextStyle) => item.key);
@@ -847,6 +849,9 @@ function render() {
   // ── Typography tab ──
   typographyItemsEl.innerHTML = "";
   if (state.activeTab === "typography" && grouped.texts.length > 0) {
+    if (namingModeEl.value === "semantic" && grouped.texts.some(item => item.type === "STRING" && !item.include)) {
+      const hint = document.createElement("p"); hint.className = "summary-text"; hint.textContent = t("hint_strings_off", state.locale); typographyItemsEl.append(hint);
+    }
     renderGroupInto("texts", grouped.texts, typographyItemsEl);
   }
   typographyStylesEl.innerHTML = "";

@@ -385,3 +385,13 @@ test('the preview says which tokens were matched to existing variables by role',
   const text=get('creationPreview').querySelectorAll('p').map(p=>p.textContent).join(' ');
   assert.match(text,/: 1\./);
 });
+
+test('text content starts unchecked in semantic naming and checked in primitive naming',()=>{
+  const textItem=()=>({id:'t1',name:'semantic/content/general/text',primitiveName:'primitive/content/x',bindings:[{nodeId:'n',field:'characters'}],group:'texts',category:'body',value:'Hola',type:'STRING',sources:['Card'],description:'Hola',occurrences:2});
+  const semantic=fixture(),primitive=fixture();
+  semantic.document.getElementById('namingMode').value='semantic';
+  semantic.receive({type:'scan-result',items:[textItem()],textStyles:[],colorStyles:[],effectStyles:[],selectionCount:1,repeatedCount:1});
+  primitive.receive({type:'scan-result',items:[textItem()],textStyles:[],colorStyles:[],effectStyles:[],selectionCount:1,repeatedCount:1});
+  const included=ui=>ui.sent.length>=0&&ui.document.getElementById('reviewCount').textContent;
+  assert.notEqual(included(semantic),included(primitive),'the included count differs between the two modes');
+});
