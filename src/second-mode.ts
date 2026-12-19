@@ -1,13 +1,16 @@
 import { asLoose, boundVariableId } from "./node-access";
 import type { NodeEntry } from "./scan-items";
+import { colorPrimitiveName } from "./naming";
+import { normalizeNumber, round } from "./shared";
+import { applyNewVariableMeta } from "./variable-meta";
 /** Second mode (for example Dark): copies values from matching frames into the variables bound on the base frames. */
 type ModeValue = RGB | number;
-export type ModeResult = { updated: number; conflicts: number; skipped: number; variables: number; error?: string };
+export type ModeResult = { updated: number; conflicts: number; skipped: number; variables: number; primitivesCreated?: number; error?: string };
 
 /** Pairs the stored base frames with the current selection (same order, same layer type and name) and writes the second frame's values into one mode of the variables bound on the base layers. */
 export async function applyModeValues(input: { baseIds: string[]; darkRoots: SceneNode[]; modeName: string; flatten: (roots: readonly SceneNode[]) => NodeEntry[] }): Promise<ModeResult> {
   const { baseIds, darkRoots, modeName, flatten } = input;
-  const out = { updated: 0, conflicts: 0, skipped: 0, variables: 0 };
+  const out = { updated: 0, conflicts: 0, skipped: 0, variables: 0, primitivesCreated: 0 };
   if (!baseIds.length) return { ...out, error: "mode_error_no_base" };
   if (!darkRoots.length) return { ...out, error: "mode_error_no_selection" };
   const baseRoots = (await Promise.all(baseIds.map(id => figma.getNodeByIdAsync(id)))).filter((n): n is SceneNode => !!n && "children" in n);
@@ -17,6 +20,43 @@ export async function applyModeValues(input: { baseIds: string[]; darkRoots: Sce
   const seen = new Map<string, string>(); // `${variableId}` -> serialized value already written
   const touched = new Set<string>();
   const scalarFields = ["cornerRadius", "itemSpacing", "counterAxisSpacing", "paddingLeft", "paddingRight", "paddingTop", "paddingBottom", "strokeWeight"];
+
+  let allVariables: Variable[] | undefined;
+  const closeEnough = (a: unknown, b: unknown) => {
+    if (typeof a === "number" && typeof b === "number") return Math.abs(a - b) < 1e-4;
+    const x = a as RGB & { a?: number }, y = b as RGB & { a?: number };
+    return !!x && !!y && ["r", "g", "b"].every(k => Math.abs((x as never)[k] - (y as never)[k]) < 1e-3) && Math.abs((x.a ?? 1) - (y.a ?? 1)) < 1e-3;
+  };
+
+  /** When the variable aliases a primitive in the base mode, the second mode should alias a primitive too, not hold a raw value. */
+  const primitiveFor = async (variable: Variable, value: ModeValue): Promise<Variable | undefined> => {
+    try {
+      let root: Variable | null = null;
+      for (const stored of Object.values(variable.valuesByMode)) {
+        const alias = stored as { type?: string; id?: string } | undefined;
+        if (alias?.type !== "VARIABLE_ALIAS" || !alias.id) continue;
+        const candidate = await figma.variables.getVariableByIdAsync(alias.id);
+        if (candidate && collections.find(c => c.id === candidate.variableCollectionId)?.name === "Primitives") { root = candidate; break; }
+      }
+      if (!root) return undefined;
+      const primitives = collections.find(c => c.id === root!.variableCollectionId)!;
+      const primitiveMode = primitives.modes.find(mode => mode.name === "Value")?.modeId ?? primitives.modes[0].modeId;
+      if (closeEnough(root.valuesByMode[primitiveMode], value)) return root;
+      const name = typeof value === "number"
+        ? root.name.slice(0, root.name.lastIndexOf("/") + 1) + normalizeNumber(round(value))
+        : colorPrimitiveName({ r: value.r, g: value.g, b: value.b, a: (value as RGB & { a?: number }).a ?? 1 });
+      allVariables ??= await figma.variables.getLocalVariablesAsync();
+      let target = allVariables.find(v => v.variableCollectionId === primitives.id && v.name === name);
+      if (!target) {
+        target = figma.variables.createVariable(name, primitives, root.resolvedType);
+        target.setValueForMode(primitiveMode, typeof value === "number" ? value : { ...value, a: (value as RGB & { a?: number }).a ?? 1 });
+        applyNewVariableMeta(target, { type: root.resolvedType, primitive: true });
+        allVariables.push(target);
+        out.primitivesCreated++;
+      }
+      return target;
+    } catch { return undefined; }
+  };
 
   const write = async (variableId: string | undefined, value: ModeValue | undefined) => {
     if (!variableId || value === undefined) { out.skipped++; return; }
@@ -29,7 +69,9 @@ export async function applyModeValues(input: { baseIds: string[]; darkRoots: Sce
     if (previous !== undefined) { if (previous !== key) out.conflicts++; return; }
     seen.set(variable.id, key);
     const modeId = ensureMode(collection, modeName);
-    variable.setValueForMode(modeId, typeof value === "number" ? value : { ...value, a: (value as RGB & { a?: number }).a ?? 1 });
+    const primitive = await primitiveFor(variable, value);
+    if (primitive) variable.setValueForMode(modeId, { type: "VARIABLE_ALIAS", id: primitive.id });
+    else variable.setValueForMode(modeId, typeof value === "number" ? value : { ...value, a: (value as RGB & { a?: number }).a ?? 1 });
     touched.add(variable.id); out.updated++;
   };
 
