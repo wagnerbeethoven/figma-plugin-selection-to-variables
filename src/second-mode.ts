@@ -1,3 +1,4 @@
+import { asLoose, boundVariableId } from "./node-access";
 import type { NodeEntry } from "./scan-items";
 /** Second mode (for example Dark): copies values from matching frames into the variables bound on the base frames. */
 type ModeValue = RGB | number;
@@ -48,7 +49,7 @@ export async function applyModeValues(input: { baseIds: string[]; darkRoots: Sce
       const d = darkByKey.get(key);
       if (!d) { out.skipped++; continue; }
       for (const field of ["fills", "strokes"] as const) {
-        const bp = (b as unknown as Record<string, unknown>)[field], dp = (d as unknown as Record<string, unknown>)[field];
+        const bp = asLoose(b)[field], dp = asLoose(d)[field];
         if (!Array.isArray(bp) || !Array.isArray(dp)) continue;
         for (let p = 0; p < bp.length; p++) {
           const bound = (bp[p] as { boundVariables?: { color?: { id?: string } } }).boundVariables?.color?.id;
@@ -56,11 +57,9 @@ export async function applyModeValues(input: { baseIds: string[]; darkRoots: Sce
           if (bound && paint?.type === "SOLID") await write(bound, { ...paint.color, a: paint.opacity ?? 1 } as RGB);
         }
       }
-      const bv = (b as unknown as { boundVariables?: Record<string, { id?: string } | Array<{ id?: string }>> }).boundVariables ?? {};
       for (const field of scalarFields) {
-        const entry = Array.isArray(bv[field]) ? (bv[field] as Array<{ id?: string }>)[0] : (bv[field] as { id?: string } | undefined);
-        const value = (d as unknown as Record<string, unknown>)[field];
-        if (entry?.id && typeof value === "number") await write(entry.id, value);
+        const id = boundVariableId(b, field), value = asLoose(d)[field];
+        if (id && typeof value === "number") await write(id, value);
       }
     }
   }

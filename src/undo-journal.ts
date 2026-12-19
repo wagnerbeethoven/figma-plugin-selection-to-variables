@@ -1,3 +1,4 @@
+import { asLoose, boundVariableId } from "./node-access";
 /** Records the pre-application state of layers so the last "apply" can be undone. Created variables and styles are kept. */
 
 const SCALAR_FIELDS = [
@@ -27,18 +28,14 @@ export function journalSize(): number { return snapshots.size; }
 
 const clone = <T>(value: T): T => JSON.parse(JSON.stringify(value));
 
-function boundId(node: SceneNode, field: string): string | undefined {
-  const bound = (node as unknown as { boundVariables?: Record<string, { id?: string } | Array<{ id?: string }>> }).boundVariables?.[field];
-  const entry = Array.isArray(bound) ? bound[0] : bound;
-  return entry?.id;
-}
+const boundId = boundVariableId;
 
 /** Call before the first mutation of a node in one application. Safe to call repeatedly; only the first call records. */
 export function journalNode(node: SceneNode) {
   if (snapshots.has(node.id)) return;
   const snap: Snapshot = { id: node.id, scalars: [] };
   try {
-    const n = node as unknown as Record<string, unknown>;
+    const n = asLoose(node);
     if (Array.isArray(n.fills)) snap.fills = clone(n.fills as Paint[]);
     if (Array.isArray(n.strokes)) snap.strokes = clone(n.strokes as Paint[]);
     if (typeof n.fillStyleId === "string") snap.fillStyleId = n.fillStyleId;
