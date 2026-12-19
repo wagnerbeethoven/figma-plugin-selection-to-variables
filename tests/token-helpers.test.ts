@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { selectReviewedCandidates } from "../src/operations";
 import { reconcileReview, matchesSearch } from "../src/review";
 import { buildVariablePlan, resolveAliasValue } from "../src/variable-plan";
-import { buildAuditReport } from "../src/audit";
+import { auditToCsv, auditToMarkdown, buildAuditReport, consistencyScore } from "../src/audit";
 import { primitiveName, suggestedName, semanticContext, disambiguateTokenNames } from "../src/naming";
 
 import {
@@ -415,6 +415,29 @@ test("buildAuditReport summarizes colors, font sizes, spacing and radii", () => 
   assert.deepEqual(report.fontSizes, { unique: 2, offScale: [15] });
   assert.deepEqual(report.spacing, { unique: 2, offGrid: [10] });
   assert.equal(report.radii.unique, 1);
+});
+
+test("consistency score, CSV and Markdown exports follow the report", () => {
+  const empty = buildAuditReport([]);
+  assert.equal(consistencyScore(empty), null);
+  const c = (g: number) => ({ r: g / 255, g: g / 255, b: g / 255, a: 1 });
+  const report = buildAuditReport([
+    { id: "c1", type: "COLOR" as const, category: "x", value: c(26), occurrences: 5 },
+    { id: "c2", type: "COLOR" as const, category: "x", value: c(28), occurrences: 1 },
+    { id: "c3", type: "COLOR" as const, category: "x", value: c(200), occurrences: 1 },
+    { id: "f1", type: "FLOAT" as const, category: "typography/font-size", value: 14 },
+    { id: "f2", type: "FLOAT" as const, category: "typography/font-size", value: 15 },
+    { id: "s1", type: "FLOAT" as const, category: "layout/gap", value: 8 },
+    { id: "s2", type: "FLOAT" as const, category: "layout/gap", value: 10 },
+  ]);
+  assert.equal(consistencyScore(report), 56);
+  const perfect = buildAuditReport([{ id: "s1", type: "FLOAT" as const, category: "layout/gap", value: 8 }]);
+  assert.equal(consistencyScore(perfect), 100);
+  const csv = auditToCsv(report, 56).split("\n");
+  assert.equal(csv[0], "area,metric,value");
+  assert.ok(csv.includes("summary,consistency_score,56"));
+  assert.ok(csv.includes("font_sizes,off_scale_values,15"));
+  assert.equal(auditToMarkdown("Report", ["a", "b"]), "# Report\n\n- a\n- b\n");
 });
 
 test("variable plan snaps font sizes and radii to a standard scale and aliases the primitive", () => {

@@ -18,6 +18,8 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Persistent creation summaries and per-layer/property application failures.
 - "Merge near-identical colors" option (Off, Low, Medium, High). Colors within a perceptual distance (OKLab) alias to the most used one; alpha must match. Applies to variables only; color styles keep their original values.
 - Creation preview shows how many properties and layers "Create and apply" will bind.
+- Consistency report shows a 0-100 score and can be copied as Markdown or downloaded as CSV.
+- The merge, scale-snap and bind-to-existing options now sit in a collapsible "Advanced" block that opens by itself when one of them is active.
 - Export formats: JSON (default), DTCG / Style Dictionary, CSS custom properties and Tailwind config.
 - "Undo last application" restores layers changed by Create and apply (fills, strokes, effects, style ids, radii, spacing, padding, text size/line height/styles). Created variables and styles are kept.
 - Read-only consistency report in Review: unique colors and merge-distance counts, font sizes off the usual scale, spacing off a 4px grid, radii.

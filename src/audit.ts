@@ -11,7 +11,54 @@ export type AuditReport = {
   radii: { unique: number };
 };
 
-const sortedUnique = (values: number[]) => [...new Set(values)].sort((a, b) => a - b);
+/**
+ * 0-100 consistency score. Each category with data contributes the share of its values that are
+ * clearly redundant or off-standard (colors absorbed at Medium, near-duplicate styles, off-scale
+ * font sizes, off-grid spacing); the score is 100 minus the average share. Null when nothing is scored.
+ */
+export function consistencyScore(report: AuditReport): number | null {
+  const shares: number[] = [];
+  if (report.colors.unique > 0) shares.push(report.colors.medium / report.colors.unique);
+  if (report.colorStyles.total > 0) shares.push(report.colorStyles.nearDuplicates / report.colorStyles.total);
+  if (report.fontSizes.unique > 0) shares.push(report.fontSizes.offScale.length / report.fontSizes.unique);
+  if (report.spacing.unique > 0) shares.push(report.spacing.offGrid.length / report.spacing.unique);
+  if (shares.length === 0) return null;
+  const average = shares.reduce((sum, share) => sum + share, 0) / shares.length;
+  return Math.round(100 * (1 - average));
+}
+
+const csvCell = (value: string | number) => {
+  const text = String(value);
+  return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+};
+
+/** Language-neutral CSV: one row per metric (area, metric, value). */
+export function auditToCsv(report: AuditReport, score: number | null): string {
+  const rows: Array<[string, string, string | number]> = [
+    ["summary", "consistency_score", score ?? ""],
+    ["colors", "unique", report.colors.unique],
+    ["colors", "absorbed_low", report.colors.low],
+    ["colors", "absorbed_medium", report.colors.medium],
+    ["colors", "absorbed_high", report.colors.high],
+    ["color_styles", "total", report.colorStyles.total],
+    ["color_styles", "near_duplicates", report.colorStyles.nearDuplicates],
+    ["font_sizes", "unique", report.fontSizes.unique],
+    ["font_sizes", "off_scale_count", report.fontSizes.offScale.length],
+    ["font_sizes", "off_scale_values", report.fontSizes.offScale.join(" ")],
+    ["spacing", "unique", report.spacing.unique],
+    ["spacing", "off_grid_count", report.spacing.offGrid.length],
+    ["spacing", "off_grid_values", report.spacing.offGrid.join(" ")],
+    ["radii", "unique", report.radii.unique],
+  ];
+  return ["area,metric,value", ...rows.map(row => row.map(csvCell).join(","))].join("\n") + "\n";
+}
+
+/** Markdown built from already-translated lines so it matches what the user sees. */
+export function auditToMarkdown(title: string, lines: string[]): string {
+  return `# ${title}\n\n${lines.map(line => `- ${line}`).join("\n")}\n`;
+}
+
+const sortedUnique =(values: number[]) => [...new Set(values)].sort((a, b) => a - b);
 
 /** Read-only consistency summary of a scan. Creates nothing. */
 export function buildAuditReport(items: AuditItem[], gridUnit = 4, colorStyles: Array<{ name: string; value: ColorValue }> = []): AuditReport {

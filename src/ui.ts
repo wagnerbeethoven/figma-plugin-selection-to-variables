@@ -16,7 +16,7 @@ function finishScan(requestId = activeScanRequestId) {
   scanRecoveryTimer = undefined;
   if (!pendingRequests.size) setBusy(false);
 }
-import { buildAuditReport } from "./audit";
+import { auditToCsv, auditToMarkdown, buildAuditReport, consistencyScore, type AuditReport } from "./audit";
 import { buildTokenTree, exportFileInfo, formatTokens, type ExportFormat } from "./export-tokens";
 import { type Locale, SUPPORTED_LOCALES, LOCALE_LABELS, t } from "./i18n";
 import {
@@ -162,6 +162,9 @@ const matchExistingEl = document.getElementById("matchExistingEnabled") as HTMLI
 const scaleSnapEl = document.getElementById("scaleSnapEnabled") as HTMLInputElement;
 const colorToleranceEl = document.getElementById("colorTolerance") as HTMLSelectElement;
 const exportButtonEl = document.getElementById("exportButton") as HTMLButtonElement;
+const auditCopyButtonEl = document.getElementById("auditCopyButton") as HTMLButtonElement;
+const auditCsvButtonEl = document.getElementById("auditCsvButton") as HTMLButtonElement;
+const advancedOptionsEl = document.getElementById("advancedOptions") as HTMLDetailsElement;
 const exportFormatEl = document.getElementById("exportFormat") as HTMLSelectElement;
 const scanButtonEl = document.getElementById("scanButton") as HTMLButtonElement;
 const createButtonEl = document.getElementById("createButton") as HTMLButtonElement;
@@ -576,6 +579,45 @@ createApplyButtonEl.addEventListener("click", () => {
   requestSelectedCreation(true);
 });
 
+function downloadText(filename: string, mime: string, text: string) {
+  const url = URL.createObjectURL(new Blob([text], { type: mime }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+}
+
+function copyText(text: string): boolean {
+  const area = document.createElement("textarea");
+  area.value = text;
+  area.style.position = "fixed";
+  area.style.opacity = "0";
+  document.body.appendChild(area);
+  area.select();
+  let ok = false;
+  try { ok = document.execCommand("copy"); } catch { ok = false; }
+  area.remove();
+  return ok;
+}
+
+let auditSnapshot: { report: AuditReport; score: number | null; markdown: string } | null = null;
+
+auditCopyButtonEl.addEventListener("click", () => {
+  if (!auditSnapshot) return;
+  const copied = copyText(auditSnapshot.markdown);
+  showToast(copied ? "success" : "warning", t(copied ? "toast_audit_copied" : "toast_audit_copy_failed", state.locale));
+});
+
+auditCsvButtonEl.addEventListener("click", () => {
+  if (!auditSnapshot) return;
+  const filename = "consistency-report.csv";
+  downloadText(filename, "text/csv", auditToCsv(auditSnapshot.report, auditSnapshot.score));
+  showToast("success", t("toast_audit_csv", state.locale, { filename }));
+});
+
 exportButtonEl.addEventListener("click", () => {
   persistPrefs();
   const exportItems = state.items.filter((item) => item.include).map(item => {
@@ -609,16 +651,7 @@ exportButtonEl.addEventListener("click", () => {
     total: exportItems.length
   });
   const { filename, mime } = exportFileInfo(getCollectionName(), format);
-  const blob = new Blob([text], { type: mime });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-
-  link.href = url;
-  link.download = filename;
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-  URL.revokeObjectURL(url);
+  downloadText(filename, mime, text);
   showToast("success", t("toast_exported", state.locale, { count: exportItems.length, filename }));
 });
 
@@ -1001,11 +1034,15 @@ syncStepUI();
 function renderAuditReport() {
   const body = document.getElementById("auditBody")!;
   body.replaceChildren();
+  auditSnapshot = null;
+  auditCopyButtonEl.disabled = auditCsvButtonEl.disabled = true;
   if (!hasResults()) return;
   const loc = state.locale;
   const report = buildAuditReport(state.items, 4, state.colorStyles.map(s => ({ name: s.name, value: s.value })));
+  const score = consistencyScore(report);
   const list = (values: number[]) => values.slice(0, 8).join(", ") + (values.length > 8 ? "…" : "");
   const lines = [
+    ...(score === null ? [] : [t("audit_score", loc, { score })]),
     t("audit_colors", loc, report.colors),
     t("audit_font_sizes", loc, { unique: report.fontSizes.unique, off: report.fontSizes.offScale.length, list: list(report.fontSizes.offScale) }),
     t("audit_spacing", loc, { unique: report.spacing.unique, off: report.spacing.offGrid.length, list: list(report.spacing.offGrid) }),
@@ -1013,6 +1050,8 @@ function renderAuditReport() {
     ...(report.colorStyles.nearDuplicates ? [t("audit_color_styles", loc, report.colorStyles)] : []),
   ];
   for (const text of lines) { const p = document.createElement("p"); p.className = "summary-text"; p.textContent = text; body.append(p); }
+  auditSnapshot = { report, score, markdown: auditToMarkdown(t("audit_title", loc), lines) };
+  auditCopyButtonEl.disabled = auditCsvButtonEl.disabled = false;
 }
 
 function render() {
@@ -1534,6 +1573,8 @@ function applyPrefs(prefs: Partial<UiPrefs>) {
   if (typeof prefs.matchExisting === "boolean") matchExistingEl.checked = prefs.matchExisting;
   if (typeof prefs.scaleSnap === "boolean") scaleSnapEl.checked = prefs.scaleSnap;
   if (typeof prefs.colorTolerance === "string" && Array.from(colorToleranceEl.options).some(o => o.value === prefs.colorTolerance)) colorToleranceEl.value = prefs.colorTolerance;
+  // Keep Advanced closed by default, but open it when a saved choice is active so it is never hidden.
+  if (matchExistingEl.checked || scaleSnapEl.checked || Number(colorToleranceEl.value) > 0) advancedOptionsEl.open = true;
   updateGridConfigVisibility();
   updateGridBaseUnitVisibility();
   updateGridCustomStepsVisibility();
