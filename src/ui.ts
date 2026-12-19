@@ -16,12 +16,14 @@ function finishScan(requestId = activeScanRequestId) {
   scanRecoveryTimer = undefined;
   if (!pendingRequests.size) setBusy(false);
 }
-import { CLEANUP_PRESETS, detectPreset, type CleanupPresetId } from "./presets";
-import { auditToCsv, auditToMarkdown, buildAuditLines, buildAuditReport, consistencyScore, type AuditReport } from "./audit";
+import { buildAuditReport, consistencyScore } from "./audit";
 import { buildTokenTree, exportFileInfo, formatTokens, type ExportFormat } from "./export-tokens";
 import { type Locale, SUPPORTED_LOCALES, LOCALE_LABELS, t } from "./i18n";
-import { escapeHtml, formatBuildDate } from "./ui-format";
-import { copyText, downloadText } from "./ui-dom";
+import { escapeHtml } from "./ui-format";
+import { downloadText } from "./ui-dom";
+import { initAudit, renderAuditReport } from "./ui-audit";
+import { initPresets, syncPresetSelect, syncSegments } from "./ui-presets";
+import { initAbout, renderHowToUse, renderWhatsNew, syncAboutDate } from "./ui-about";
 import { buildColorStyleCard, buildEffectStyleCard, buildTextStyleCard, groupItemsByType, hooks, renderGroupInto, renderPagedList, syncReviewCheckboxes } from "./ui-cards";
 import { computeAliasPreview, getColorTolerance, getPlanOptions, snappedValue } from "./ui-options";
 import { clusterColors, type ColorValue, type SnapMode } from "./shared";
@@ -29,7 +31,7 @@ import { clusterColors, type ColorValue, type SnapMode } from "./shared";
 declare const PLUGIN_VERSION: string;
 declare const PLUGIN_BUILD_DATE: string;
 
-import { aboutBuildDateEl, aboutButtonEl, aboutCloseButtonEl, aboutDialogEl, aboutVersionEl, actionTargetEls, advancedOptionsEl, auditCopyButtonEl, auditCsvButtonEl, autoScanSelectionEl, backButtonEl, cleanupPresetEl, collectionSelectEl, colorAliasEnabledEl, colorToleranceEl, colorsItemsEl, colorsStylesEl, createApplyButtonEl, createButtonEl, creationEmptyEl, designGuidePanelEl, effectsStylesEl, exportButtonEl, exportFormatEl, generateButtonEl, gridBaseUnitFieldEl, gridBaseUnitSelectEl, gridConfigRowEl, gridCustomStepsEl, gridEnabledEl, gridSnapModeSelectEl, guideResultEl, guideSections, guideStatusEl, localeSelectEl, matchExistingEl, modeSelectEl, namingHelpEl, namingModeEl, newCollectionNameEl, newModeNameEl, nextButtonEl, previewEl, repeatedOnlyEl, resultEl, reviewCountEl, scaleSnapEl, scanButtonEl, scanPageButtonEl, searchEl, selectAllVisibleEl, selectNoneVisibleEl, sizesItemsEl, state, statusDotEl, statusTextEl, step1IndicatorEl, step2IndicatorEl, step3IndicatorEl, step4IndicatorEl, stepPanel1El, stepPanel2El, stepPanel3El, stepPanel4El, summaryEl, tabButtonEls, tabColorsEl, tabEffectsEl, tabPanelEls, tabSizesEl, tabTypographyEl, toastEl, typographyDiagnosticsEl, typographyItemsEl, typographyStylesEl, whatsNewListEl, whatsNewSummaryEl, windowToggleButtonEl, type ActionTarget, type ActiveTab, type ToastLevel, type UiColorStyle, type UiEffectStyle, type UiItem, type UiPrefs, type UiTextStyle } from "./ui-context";
+import { actionTargetEls, advancedOptionsEl, autoScanSelectionEl, backButtonEl, collectionSelectEl, colorAliasEnabledEl, colorToleranceEl, colorsItemsEl, colorsStylesEl, createApplyButtonEl, createButtonEl, creationEmptyEl, designGuidePanelEl, effectsStylesEl, exportButtonEl, exportFormatEl, generateButtonEl, gridBaseUnitFieldEl, gridBaseUnitSelectEl, gridConfigRowEl, gridCustomStepsEl, gridEnabledEl, gridSnapModeSelectEl, guideResultEl, guideSections, guideStatusEl, localeSelectEl, matchExistingEl, modeSelectEl, namingHelpEl, namingModeEl, newCollectionNameEl, newModeNameEl, nextButtonEl, previewEl, repeatedOnlyEl, resultEl, reviewCountEl, scaleSnapEl, scanButtonEl, scanPageButtonEl, searchEl, selectAllVisibleEl, selectNoneVisibleEl, sizesItemsEl, state, statusDotEl, statusTextEl, step1IndicatorEl, step2IndicatorEl, step3IndicatorEl, step4IndicatorEl, stepPanel1El, stepPanel2El, stepPanel3El, stepPanel4El, summaryEl, tabButtonEls, tabColorsEl, tabEffectsEl, tabPanelEls, tabSizesEl, tabTypographyEl, toastEl, typographyDiagnosticsEl, typographyItemsEl, typographyStylesEl, windowToggleButtonEl, type ActionTarget, type ActiveTab, type ToastLevel, type UiColorStyle, type UiEffectStyle, type UiItem, type UiPrefs, type UiTextStyle } from "./ui-context";
 
 let previewRequestId = 0;
 let previewValid = false;
@@ -435,70 +437,9 @@ function projectedScore(): number | null {
   return consistencyScore(buildAuditReport(projected, 4, state.colorStyles.map(s => ({ name: s.name, value: s.value }))));
 }
 
-/** Segmented radios mirror their hidden select, which stays the single source of truth. */
-function syncSegments() {
-  document.querySelectorAll<HTMLElement>("[data-segment-for]").forEach(group => {
-    const select = document.getElementById(group.dataset.segmentFor ?? "") as HTMLSelectElement | null;
-    if (!select) return;
-    group.querySelectorAll<HTMLInputElement>("input").forEach(radio => { radio.checked = radio.value === select.value; });
-  });
-}
+initPresets();
 
-document.querySelectorAll<HTMLElement>("[data-segment-for]").forEach(group => {
-  const select = document.getElementById(group.dataset.segmentFor ?? "") as HTMLSelectElement | null;
-  if (!select) return;
-  select.addEventListener("change", syncSegments);
-  group.querySelectorAll<HTMLInputElement>("input").forEach(radio => radio.addEventListener("change", () => {
-    if (!radio.checked || select.value === radio.value) return;
-    select.value = radio.value;
-    select.dispatchEvent(new Event("change", { bubbles: true }));
-  }));
-});
-
-function syncPresetSelect() {
-  cleanupPresetEl.value = detectPreset({
-    colorTolerance: colorToleranceEl.value,
-    scaleSnap: scaleSnapEl.checked,
-    matchExisting: matchExistingEl.checked,
-    gridEnabled: gridEnabledEl.checked,
-    gridBaseUnit: gridBaseUnitSelectEl.value,
-  });
-  syncSegments();
-}
-
-cleanupPresetEl.addEventListener("change", () => {
-  const id = cleanupPresetEl.value as CleanupPresetId;
-  if (id === "custom") return;
-  const preset = CLEANUP_PRESETS[id];
-  const set = (el: HTMLInputElement | HTMLSelectElement, value: string | boolean) => {
-    if (typeof value === "boolean") (el as HTMLInputElement).checked = value; else el.value = value;
-    el.dispatchEvent(new Event("change", { bubbles: true }));
-  };
-  set(colorToleranceEl, preset.colorTolerance);
-  set(scaleSnapEl, preset.scaleSnap);
-  set(matchExistingEl, preset.matchExisting);
-  set(gridEnabledEl, preset.gridEnabled);
-  if (preset.gridEnabled) set(gridBaseUnitSelectEl, preset.gridBaseUnit);
-  syncPresetSelect();
-});
-[colorToleranceEl, scaleSnapEl, matchExistingEl, gridEnabledEl, gridBaseUnitSelectEl].forEach(el => el.addEventListener("change", syncPresetSelect));
-
-
-
-let auditSnapshot: { report: AuditReport; score: number | null; markdown: string } | null = null;
-
-auditCopyButtonEl.addEventListener("click", () => {
-  if (!auditSnapshot) return;
-  const copied = copyText(auditSnapshot.markdown);
-  showToast(copied ? "success" : "warning", t(copied ? "toast_audit_copied" : "toast_audit_copy_failed", state.locale));
-});
-
-auditCsvButtonEl.addEventListener("click", () => {
-  if (!auditSnapshot) return;
-  const filename = "consistency-report.csv";
-  downloadText(filename, "text/csv", auditToCsv(auditSnapshot.report, auditSnapshot.score));
-  showToast("success", t("toast_audit_csv", state.locale, { filename }));
-});
+initAudit(showToast);
 
 exportButtonEl.addEventListener("click", () => {
   persistPrefs();
@@ -839,73 +780,7 @@ actionTargetEls.forEach((input) => {
   input.addEventListener("change", () => { syncCreateActions(); scheduleImpactPreview(); });
 });
 
-// ── About dialog ──────────────────────────────────────────────────────────────
-aboutVersionEl.textContent = PLUGIN_VERSION;
-
-
-function syncAboutDate(locale: Locale) {
-  aboutBuildDateEl.textContent = formatBuildDate(PLUGIN_BUILD_DATE, locale);
-}
-
-syncAboutDate(state.locale);
-
-function renderWhatsNew(locale: Locale) {
-  whatsNewSummaryEl.textContent = t("whats_new_title", locale, { version: PLUGIN_VERSION });
-  const items = [
-    "release_cleanup",
-    "release_report",
-    "release_undo_mode",
-    "release_naming",
-    "release_review",
-    "release_preview",
-    "release_guide",
-    "release_results",
-    "release_defaults",
-    "release_theme",
-    "release_keyboard",
-  ];
-  whatsNewListEl.innerHTML = items
-    .map((key) => `<li>${escapeHtml(t(key, locale))}</li>`)
-    .join("");
-}
-
-function renderHowToUse(locale: Locale) {
-  const howToEl = document.getElementById("howToUseList");
-  if (!howToEl) return;
-  const steps = [
-    "how_step_1",
-    "how_step_2",
-    "how_step_3",
-    "how_step_4",
-    "how_step_5",
-  ];
-  howToEl.innerHTML = steps
-    .map((key, i) => `<li><strong>${i + 1}.</strong> ${escapeHtml(t(key, locale))}</li>`)
-    .join("");
-}
-
-aboutButtonEl.addEventListener("click", () => {
-  aboutDialogEl.showModal();
-  aboutCloseButtonEl.focus();
-});
-
-aboutCloseButtonEl.addEventListener("click", () => {
-  aboutDialogEl.close();
-  aboutButtonEl.focus();
-});
-
-aboutDialogEl.addEventListener("click", (e: MouseEvent) => {
-  if (e.target === aboutDialogEl) {
-    aboutDialogEl.close();
-    aboutButtonEl.focus();
-  }
-});
-
-aboutDialogEl.querySelectorAll<HTMLButtonElement>(".about-link[data-url]").forEach((btn) => {
-  btn.addEventListener("click", () => {
-    sendPluginMessage({ type: "open-url", url: btn.dataset.url! });
-  });
-});
+initAbout(sendPluginMessage);
 
 hooks.scheduleImpactPreview = scheduleImpactPreview;
 hooks.syncCreateActions = syncCreateActions;
@@ -929,31 +804,8 @@ syncSegments();
 syncStepUI();
 
 // ── Render ────────────────────────────────────────────────────────────────────
-function renderAuditReport() {
-  const body = document.getElementById("auditBody")!;
-  const auditSummaryEl = document.getElementById("auditSummary")!;
-  auditSummaryEl.textContent = t("audit_title", state.locale);
-  body.replaceChildren();
-  auditSnapshot = null;
-  auditCopyButtonEl.disabled = auditCsvButtonEl.disabled = true;
-  if (!hasResults()) return;
-  const loc = state.locale;
-  const report = buildAuditReport(state.items, 4, state.colorStyles.map(s => ({ name: s.name, value: s.value })));
-  const score = consistencyScore(report);
-  const projected = projectedScore();
-  const lines = buildAuditLines(report, score, projected, (key, params) => t(key, loc, params));
-  lines.forEach((text, index) => {
-    const p = document.createElement("p");
-    p.className = index === 0 && score !== null ? "summary-text audit-score" : "summary-text";
-    p.textContent = text; body.append(p);
-  });
-  auditSummaryEl.textContent = score === null ? t("audit_title", loc) : `${t("audit_title", loc)} · ${score}/100`;
-  auditSnapshot = { report, score, markdown: auditToMarkdown(t("audit_title", loc), lines) };
-  auditCopyButtonEl.disabled = auditCsvButtonEl.disabled = false;
-}
-
 function render() {
-  renderAuditReport();
+  renderAuditReport(hasResults(), projectedScore);
   if (searchRenderTimer !== undefined) window.clearTimeout(searchRenderTimer);
   searchRenderTimer = undefined;
   renderTextStyleDiagnostics();
