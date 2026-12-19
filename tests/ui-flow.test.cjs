@@ -306,3 +306,18 @@ test('group action preserves page and focus and covers tokens on other pages',()
   const first=container.querySelectorAll('input')[2];first.checked=true;first.fire('change');
   assert.equal(group.checked,false);assert.equal(group.indeterminate,true);
 });
+
+test('select all and none act on the active tab and update the included count',()=>{
+  const ui=fixture(),get=id=>ui.document.getElementById(id);
+  get('scanButton').fire('click');
+  const mk=(id,group)=>({id,name:`x/${id}`,primitiveName:`primitive/${id}`,bindings:[{nodeId:id,field:'fills'}],group,category:'c',value:group==='sizes'?8:{r:1,g:0,b:0,a:1},type:group==='sizes'?'FLOAT':'COLOR',sources:['A'],description:'d',occurrences:1,include:true});
+  ui.receive({type:'scan-result',items:[mk('a','colors'),mk('b','colors'),mk('c','sizes')],textStyles:[],colorStyles:[],effectStyles:[],selectionCount:1,repeatedCount:0});
+  assert.match(get('reviewCount').textContent,/2 de 2/);
+  get('selectNoneVisible').fire('click');
+  assert.match(get('reviewCount').textContent,/0 de 2/);
+  get('tabSizes').fire('click');
+  assert.match(get('reviewCount').textContent,/1 de 1/);
+  get('selectAllVisible').fire('click');
+  get('tabColors').fire('click');
+  assert.match(get('reviewCount').textContent,/0 de 2/);
+});

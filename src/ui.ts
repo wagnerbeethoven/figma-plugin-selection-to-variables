@@ -150,6 +150,9 @@ const collectionSelectEl = document.getElementById("collectionSelect") as HTMLSe
 const newCollectionNameEl = document.getElementById("newCollectionName") as HTMLInputElement;
 const modeSelectEl = document.getElementById("modeSelect") as HTMLSelectElement;
 const newModeNameEl = document.getElementById("newModeName") as HTMLInputElement;
+const reviewCountEl = document.getElementById("reviewCount") as HTMLElement;
+const selectAllVisibleEl = document.getElementById("selectAllVisible") as HTMLButtonElement;
+const selectNoneVisibleEl = document.getElementById("selectNoneVisible") as HTMLButtonElement;
 const repeatedOnlyEl = document.getElementById("repeatedOnly") as HTMLInputElement;
 const autoScanSelectionEl = document.getElementById("autoScanSelection") as HTMLInputElement;
 const gridEnabledEl = document.getElementById("gridEnabled") as HTMLInputElement;
@@ -392,6 +395,31 @@ function syncStepUI() {
   // Update tab counts
   updateTabCounts();
   renderDesignGuide();
+}
+
+/** Items and styles shown in the active tab after the search and "repeated only" filters. */
+function reviewScope(): Array<{ include: boolean }> {
+  const query = searchEl.value;
+  const items = state.items.filter(item => (!repeatedOnlyEl.checked || item.occurrences > 1) && matchesSearch(item, query));
+  const styles = <T extends { include: boolean }>(list: T[]) => list.filter(style => matchesSearch(style as never, query));
+  switch (state.activeTab) {
+    case "colors": return [...items.filter(i => i.group === "colors"), ...styles(state.colorStyles)];
+    case "typography": return [...items.filter(i => i.group === "texts"), ...styles(state.textStyles)];
+    case "sizes": return items.filter(i => i.group === "sizes");
+    default: return styles(state.effectStyles);
+  }
+}
+
+function updateReviewCount() {
+  const scope = reviewScope();
+  reviewCountEl.textContent = scope.length === 0 ? "" : t("review_included", state.locale, { included: scope.filter(i => i.include).length, total: scope.length });
+  selectAllVisibleEl.disabled = selectNoneVisibleEl.disabled = scope.length === 0;
+}
+
+function setScopeIncluded(include: boolean) {
+  reviewScope().forEach(entry => { entry.include = include; });
+  syncReviewCheckboxes();
+  scheduleImpactPreview();
 }
 
 function updateTabCounts() {
@@ -1141,6 +1169,7 @@ function render() {
   searchRenderTimer = undefined;
   renderTextStyleDiagnostics();
   updateTabCounts();
+  updateReviewCount();
 
   const loc = state.locale;
 
@@ -1334,7 +1363,11 @@ function renderPathGroup(groupKey: "colors" | "texts" | "sizes", items: UiItem[]
   container.appendChild(section);
 }
 
+selectAllVisibleEl.addEventListener("click", () => setScopeIncluded(true));
+selectNoneVisibleEl.addEventListener("click", () => setScopeIncluded(false));
+
 function syncReviewCheckboxes() {
+  updateReviewCount();
   document.querySelectorAll<HTMLInputElement>("input").forEach(input => {
     const group = groupCheckboxItems.get(input);
     if (group) {
@@ -1773,6 +1806,7 @@ function requestSelectedCreation(applyToSelection: boolean) {
 }
 
 function syncCreateActions() {
+  updateReviewCount();
   const targets = getNonEmptyCreationTargets();
   const hasSelection = targets.length > 0;
   creationEmptyEl.classList.toggle("hidden", hasSelection);

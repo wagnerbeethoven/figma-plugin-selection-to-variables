@@ -27,6 +27,7 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Presets in Advanced (Conservative, Cleanup, Aggressive) set tolerance, scale snap, bind-to-existing and grid together; the selector shows "Custom" when options are changed by hand.
 - Step 1 layout: scan buttons and status now come first; spacing grid and color aliases moved into the Advanced block; Step 3 export has its own titled section.
 - Preset, color merge level and snap mode are now side-by-side radio buttons (segmented control) with shorter labels; the explanation moved to the help text.
+- Review step: the consistency report sits above the tabs; "Show repeated tokens only" moved next to the search box; the search label became a placeholder; "Select all / Select none" and an "N of M included" count act on the active tab and respect the filters.
 - Consistency report also shows the score expected after applying the current options.
 - The merge, scale-snap and bind-to-existing options now sit in a collapsible "Advanced" block that opens by itself when one of them is active.
 - Export formats: JSON (default), DTCG / Style Dictionary, CSS custom properties and Tailwind config.
