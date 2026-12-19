@@ -15,9 +15,9 @@ function finishScan(requestId = requests.activeScan) {
 import { buildAuditReport, consistencyScore } from "./audit";
 import { buildTokenTree, exportFileInfo, formatTokens, type ExportFormat } from "./export-tokens";
 import { type Locale, SUPPORTED_LOCALES, LOCALE_LABELS, t } from "./i18n";
-import { escapeHtml } from "./ui-format";
+import { escapeHtml, rgbaToHex } from "./ui-format";
 import { downloadText } from "./ui-dom";
-import { renderPreviewEntries } from "./ui-preview";
+import { renderPagedTable, renderPreviewEntries, type TableCell } from "./ui-preview";
 import { initAudit, renderAuditReport } from "./ui-audit";
 import { initPresets, syncPresetSelect, syncSegments } from "./ui-presets";
 import { initAbout, renderHowToUse, renderWhatsNew, syncAboutDate } from "./ui-about";
@@ -357,6 +357,20 @@ function getGuideItems() {
   return buildVariablePlan(state.items.filter(i => (i.group === "colors" && guideSections.has("colors")) || (i.group === "sizes" && ["spacing", "radius"].includes(numericPurpose(i.category)) && guideSections.has(numericPurpose(i.category)))), getPlanOptions(), [], []).map(entry => ({ ...entry.item, group: byId.get(entry.item.id)!.group, category: entry.item.category ?? "", name: entry.name, value: entry.value, primitiveName: entry.rootName }));
 }
 
+/** A color shows a swatch and its hex; a number shows px; anything else is printed as is. */
+function guideValueCell(value: unknown): TableCell {
+  if (typeof value === "number") return value + "px";
+  const color = value as { r?: unknown; g?: unknown; b?: unknown; a?: unknown } | null;
+  if (color && typeof color === "object" && typeof color.r === "number" && typeof color.g === "number" && typeof color.b === "number") {
+    const rgba = { r: color.r, g: color.g, b: color.b, a: typeof color.a === "number" ? color.a : 1 };
+    const cell = document.createElement("span");
+    const swatch = document.createElement("span"); swatch.className = "swatch"; swatch.style.background = `rgba(${Math.round(rgba.r * 255)},${Math.round(rgba.g * 255)},${Math.round(rgba.b * 255)},${rgba.a})`;
+    cell.append(swatch, document.createTextNode(rgbaToHex(rgba)));
+    return cell;
+  }
+  return JSON.stringify(value);
+}
+
 function renderDesignGuide() {
   if (state.currentStep !== 4) return;
   const focusedId = designGuidePanelEl.contains(document.activeElement) ? document.activeElement?.id : undefined;
@@ -384,22 +398,22 @@ function renderDesignGuide() {
   }
   const details = document.createElement("details"), summary = document.createElement("summary"); details.className = "disclosure"; summary.textContent = t("guide_preview", state.locale); details.append(summary);
   details.id = "guide-preview";
-  const list = document.createElement("div");
+  const list = document.createElement("div"); list.className = "guide-table";
   let populated = false;
   details.addEventListener("toggle", () => {
   if (!details.open || populated) return;
   populated = true;
-  const rows: string[] = [];
+  const rows: TableCell[][] = [];
   for (const item of items.filter(i => guideSections.has(i.group === "colors" ? "colors" : numericPurpose(i.category)))) {
-    rows.push(`${item.name}${item.primitiveName ? " → " + item.primitiveName : ""}: ${typeof item.value === "number" ? item.value + "px" : JSON.stringify(item.value)}`);
+    rows.push([item.name, guideValueCell(item.value), item.primitiveName ?? ""]);
   }
   for (const [section, styles] of [["colors", state.colorStyles], ["typography", state.textStyles], ["effects", state.effectStyles]] as const) {
     if (!guideSections.has(section)) continue;
     for (const style of styles.filter(s => s.include)) {
-      rows.push(style.name);
+      rows.push([style.name, t("guide_" + section, state.locale), ""]);
     }
   }
-  renderPagedList(rows, list, text => { const li = document.createElement("li"); li.textContent = text; return li; }, "ul", 100);
+  renderPagedTable(list, [t("guide_col_token", state.locale), t("guide_col_value", state.locale), t("guide_col_primitive", state.locale)], rows);
   });
   details.append(list); designGuidePanelEl.append(details);
   details.open = previewOpen;
@@ -522,7 +536,7 @@ const messageHandlers: Record<string, (message: any) => void> = {
     const p = document.createElement("p"); p.textContent = t("undo_result", state.locale, message); resultEl.append(p); return;
   },
   "creation-summary"(message) {
-    const p = document.createElement("p"); p.textContent = t("result_counts", state.locale, message); resultEl.append(p); return;
+    renderResultCard(message); return;
   },
   "operation-complete"(message) {
     if (message.requestId === requests.activeScan) finishScan(message.requestId);
@@ -1075,6 +1089,23 @@ function requestEffectStyleCreation(applyToSelection: boolean) {
     applyToSelection,
     styles: state.effectStyles.filter((s) => s.include).map((s) => ({ key: s.key, name: s.name }))
   });
+}
+
+/** One card per created target: a title and one figure per kind of outcome. Kinds the step did not report are left out. */
+function renderResultCard(message: { target?: string; created?: number; reused?: number; updated?: number; linked?: number; applied?: number }) {
+  const card = document.createElement("section"); card.className = "result-card";
+  const title = document.createElement("p"); title.className = "result-title";
+  title.textContent = t(message.target ?? "create_variables", state.locale);
+  const stats = document.createElement("dl"); stats.className = "result-stats";
+  for (const kind of ["created", "reused", "updated", "linked", "applied"] as const) {
+    const value = message[kind];
+    if (typeof value !== "number") continue;
+    const stat = document.createElement("div"); stat.className = "result-stat"; if (value === 0) stat.dataset.zero = "true";
+    const label = document.createElement("dt"); label.textContent = t("result_" + kind, state.locale);
+    const figure = document.createElement("dd"); figure.textContent = String(value);
+    stat.append(figure, label); stats.append(stat);
+  }
+  card.append(title, stats); resultEl.append(card);
 }
 
 function requestSelectedCreation(applyToSelection: boolean) {

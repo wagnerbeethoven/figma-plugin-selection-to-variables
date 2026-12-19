@@ -599,7 +599,7 @@ async function createVariables(payload: CreatePayload) {
     "success",
     t("backend_variables_created", session.locale, { created, reused, collection: collectionName }) + bindMessage + primitivesMessage
   );
-  figma.ui.postMessage({ type: "creation-summary", created, reused, updated, linked, applied: bound, primitivesCreated: primitiveStats.primitivesCreated });
+  figma.ui.postMessage({ type: "creation-summary", target: "create_variables", created, reused, updated, linked, applied: bound, primitivesCreated: primitiveStats.primitivesCreated });
   await postCollectionsData();
 }
 
@@ -873,6 +873,12 @@ function warnNoStyleCandidates(labelKey: string) {
   postFeedback("warning", message);
 }
 
+const STYLE_TARGET_KEYS = {
+  label_text_styles: "create_text_styles",
+  label_color_styles: "create_color_styles",
+  label_effect_styles: "create_effect_styles",
+} as const;
+
 function finalizeStyleCreation(
   labelKey: "label_text_styles" | "label_color_styles" | "label_effect_styles",
   created: number,
@@ -880,7 +886,7 @@ function finalizeStyleCreation(
   applied: number,
   applyToSelection: boolean,
 ) {
-  figma.ui.postMessage({ type: "creation-summary", created, reused: 0, updated: reused, applied });
+  figma.ui.postMessage({ type: "creation-summary", target: STYLE_TARGET_KEYS[labelKey], created, reused: 0, updated: reused, applied });
   const label = t(labelKey, session.locale);
   let message: string;
   if (!applyToSelection) {

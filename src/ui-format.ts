@@ -52,3 +52,9 @@ export function formatTextStyleValue(item: { signature?: { lineHeight?: { unit?:
   const lineHeight = lineHeightUnit === "AUTO" ? "auto" : `${lineHeightValue}${lineHeightUnit === "PIXELS" ? "px" : "%"}`;
   return `${fontSize}px / ${lineHeight}`;
 }
+
+/** "#RRGGBB", with the opacity appended when it is not 100%. */
+export function rgbaToHex(value: { r: number; g: number; b: number; a: number }): string {
+  const hex = [value.r, value.g, value.b].map(v => Math.round(Math.min(1, Math.max(0, v)) * 255).toString(16).padStart(2, "0")).join("").toUpperCase();
+  return "#" + hex + (value.a < 1 ? ` · ${Math.round(value.a * 100)}%` : "");
+}

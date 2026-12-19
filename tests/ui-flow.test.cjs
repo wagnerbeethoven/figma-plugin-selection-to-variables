@@ -212,10 +212,10 @@ test('large guide preview also bounds rows to 100 per page',()=>{
   const ui=fixture(),get=id=>ui.document.getElementById(id);
   scanFixture(ui,Array.from({length:1000},(_,i)=>({...spacingItem(String(i),`primitive/spacing/${i}`),value:i})));
   get('step4Indicator').fire('click');
-  const details=get('guide-preview');assert.equal(details.querySelectorAll('li').length,0);
-  details.open=true;details.fire('toggle');assert.equal(details.querySelectorAll('li').length,100);
-  details.querySelectorAll('button')[1].fire('click');assert.equal(details.querySelectorAll('li').length,100);
-  assert.match(details.querySelector('li').textContent,/spacing\/100:/);
+  const details=get('guide-preview');assert.equal(details.querySelectorAll('tr').length,0);
+  details.open=true;details.fire('toggle');assert.equal(details.querySelectorAll('tr').length,101);
+  details.querySelectorAll('button')[1].fire('click');assert.equal(details.querySelectorAll('tr').length,101);
+  assert.match(details.querySelectorAll('tr')[1].children[0].textContent,/spacing\/100$/);
 });
 
 test('5000 primitive tokens build 50 cards and preserve edits, inclusion and focus across pages',()=>{
@@ -332,4 +332,15 @@ test('large page warning offers a confirmed rescan and unlocks the controls',()=
   assert.match(get('summary').children[0].textContent,/5000/);
   const proceed=get('summary').querySelector('button');proceed.fire('click');
   assert.equal(ui.sent.at(-1).confirmed,true);
+});
+
+test('creation summaries render one card per target and skip figures the step did not report',()=>{
+  const ui=fixture(),get=id=>ui.document.getElementById(id);
+  ui.receive({type:'creation-summary',target:'create_variables',created:0,reused:101,updated:0,linked:17,applied:536});
+  ui.receive({type:'creation-summary',target:'create_text_styles',created:4,reused:0,updated:0,applied:68});
+  const cards=get('operationResults').querySelectorAll('section');
+  assert.equal(cards.length,2);
+  assert.equal(cards[0].querySelectorAll('dd').length,5);
+  assert.equal(cards[1].querySelectorAll('dd').length,4);
+  assert.doesNotMatch(get('operationResults').textContent||'', /\{linked\}/);
 });

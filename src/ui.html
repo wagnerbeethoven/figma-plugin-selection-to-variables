@@ -587,6 +587,7 @@
       .toggle input {
         width: 14px;
         height: 14px;
+        margin: 0;
         padding: 0;
         cursor: pointer;
         flex-shrink: 0;
@@ -907,6 +908,15 @@
 
       .audit-score { font-size: 14px; font-weight: 600; color: var(--figma-color-text); }
 
+      .result-card { border: 1px solid var(--figma-color-border); border-radius: 6px; background: var(--figma-color-bg-secondary); padding: 10px 12px; margin-top: 8px; }
+      #operationResults .result-title { margin: 0 0 10px; font-size: 12px; font-weight: 600; color: var(--figma-color-text); }
+      .result-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin: 0; }
+      .result-stat { display: flex; flex-direction: column; gap: 2px; }
+      .result-stat dd { margin: 0; font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--figma-color-text); }
+      .result-stat dt { font-size: 11px; font-weight: 400; color: var(--figma-color-text-secondary); }
+      .result-stat[data-zero="true"] dd { font-weight: 400; color: var(--figma-color-text-secondary); }
+      .guide-table .swatch { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-inline-end: 6px; vertical-align: -2px; border: 1px solid var(--figma-color-border); }
+      .guide-table td:nth-child(3) { font-variant-numeric: tabular-nums; }
       .btn-auto { width: auto; }
       .btn-compact { width: auto; padding: 4px 8px; font-size: 11px; }
       .btn-cta { width: auto; padding: 8px 20px; }
@@ -934,7 +944,8 @@
       .toggle + .summary-text, .field + .summary-text { margin-top: -10px; }
       /* Help text: smaller and lighter in weight than the labels it explains. Keeps the secondary color: the tertiary token is below WCAG AA contrast for 11px text. */
       .toggle + .summary-text, .field > .summary-text { font-size: 11px; font-weight: 400; line-height: 1.5; color: var(--figma-color-text-secondary); }
-      .toggle + .summary-text { padding-inline-start: 24px; }
+      /* Aligns with the label text: checkbox width (14px) + gap (8px). */
+      .toggle + .summary-text { padding-inline-start: 22px; }
       /* Disclosure body sits inside the card with the same side padding as the summary. */
       details.disclosure > :not(summary) { margin-inline: 12px; }
       details.disclosure > summary + * { margin-top: 12px; }

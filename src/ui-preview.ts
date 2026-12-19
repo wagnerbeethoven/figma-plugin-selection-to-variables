@@ -2,6 +2,27 @@ import { t } from "./i18n";
 import { previewEl, state } from "./ui-context";
 import { renderPagedList } from "./ui-cards";
 
+export type TableCell = string | HTMLElement;
+
+const cell = (tag: string, content: TableCell) => {
+  const el = document.createElement(tag);
+  if (typeof content === "string") el.textContent = content; else el.append(content);
+  return el;
+};
+
+/** A paged table (100 rows per page) with a header row, drawn into `container`. */
+export function renderPagedTable(container: HTMLElement, headers: string[], rows: TableCell[][], pageSize = 100) {
+  renderPagedList(rows, container, row => {
+    const tr = document.createElement("tr");
+    row.forEach(content => tr.append(cell("td", content)));
+    return tr;
+  }, "table", pageSize, () => {
+    const tr = document.createElement("tr");
+    headers.forEach(header => tr.append(cell("th", header)));
+    return tr;
+  });
+}
+
 export type PreviewEntry = { name: string; action: string; primitive?: string; linked?: string };
 
 /** Fills the creation preview: counts, how many layers will be bound, and the table of affected variables. */
