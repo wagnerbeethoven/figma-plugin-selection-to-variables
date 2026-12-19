@@ -375,3 +375,13 @@ test('role suggestions group colors by evidence and apply in one click; group se
   assert.ok(all.some(n=>n.startsWith('semantic/color/icon/')));
   assert.ok(all.some(n=>n.startsWith('semantic/color/background/')));
 });
+
+test('the preview says which tokens were matched to existing variables by role',()=>{
+  const ui=fixture(),get=id=>ui.document.getElementById(id);
+  scanFixture(ui,[spacingItem('a')]);
+  get('step3Indicator').fire('click');
+  const requestId=ui.sent.filter(m=>m.type==='preview-variables').at(-1)?.requestId;
+  ui.receive({type:'creation-preview',requestId,entries:[{name:'semantic/color/text/default',action:'update',matchedFrom:'semantic/color/text/default-k3j9x'}]});
+  const text=get('creationPreview').querySelectorAll('p').map(p=>p.textContent).join(' ');
+  assert.match(text,/: 1\./);
+});

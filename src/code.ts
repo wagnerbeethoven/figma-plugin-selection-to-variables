@@ -543,7 +543,7 @@ async function previewVariables(payload: CreatePayload & { requestId?: number })
   const requestId = payload.requestId;
   try {
     const { plan } = await prepareVariablePlan(payload);
-    figma.ui.postMessage({ type: "creation-preview", entries: plan.map(entry => ({ name: entry.name, action: entry.action, primitive: entry.rootName, linked: entry.linkedName })), requestId });
+    figma.ui.postMessage({ type: "creation-preview", entries: plan.map(entry => ({ name: entry.name, action: entry.action, primitive: entry.rootName, linked: entry.linkedName, matchedFrom: entry.matchedFrom })), requestId });
   } catch (error) {
     figma.ui.postMessage({ type: "creation-preview", error: formatPlanError(error, session.locale), errorDetail: error instanceof PlanError ? error.detail() : undefined, requestId });
   } finally {

@@ -23,7 +23,7 @@ export function renderPagedTable(container: HTMLElement, headers: string[], rows
   });
 }
 
-export type PreviewEntry = { name: string; action: string; primitive?: string; linked?: string };
+export type PreviewEntry = { name: string; action: string; primitive?: string; linked?: string; matchedFrom?: string };
 
 /** Fills the creation preview: counts, how many layers will be bound, and the table of affected variables. */
 export function renderPreviewEntries(entries: PreviewEntry[]) {
@@ -31,6 +31,12 @@ export function renderPreviewEntries(entries: PreviewEntry[]) {
   entries.forEach(entry => { counts[entry.action as keyof typeof counts]++; });
   const summary = document.createElement("p");
   summary.textContent = t("preview_counts", state.locale, counts) + (counts.link ? " " + t("preview_linked", state.locale, counts) : ""); previewEl.append(summary);
+  const matched = entries.filter(entry => entry.matchedFrom).length;
+  if (matched > 0) {
+    const note = document.createElement("p");
+    note.textContent = t("preview_matched_count", state.locale, { count: matched });
+    previewEl.append(note);
+  }
   const included = state.items.filter(item => item.include);
   const bound = included.reduce((n, item) => n + item.bindings.length, 0);
   const layers = new Set(included.flatMap(item => item.bindings.map(binding => binding.nodeId))).size;
@@ -56,7 +62,7 @@ export function renderPreviewEntries(entries: PreviewEntry[]) {
       const row = document.createElement("tr");
       const status = document.createElement("td"), pill = cell("span", t("preview_" + entry.action, state.locale));
       pill.className = "status-pill"; pill.dataset.action = entry.action; status.append(pill);
-      row.append(status, cell("td", entry.name), cell("td", entry.linked ?? entry.primitive ?? ""));
+      row.append(status, cell("td", entry.name), cell("td", entry.matchedFrom ? t("preview_matched", state.locale, { name: entry.matchedFrom }) : entry.linked ?? entry.primitive ?? ""));
       return row;
     }, "table", 100, head);
 

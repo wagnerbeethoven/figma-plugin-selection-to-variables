@@ -41,6 +41,7 @@ Version 1.4.0
 - Added a consistency report, optional snapping of font sizes and radii to a standard scale, and binding to existing variables with the same value.
 - Added a second-mode workflow (for example Dark) from matching frames; it aliases primitives instead of holding raw values.
 - New variables get scopes, a web code syntax and hidden primitives. Added optional scale naming for primitive colors.
+- In semantic naming, re-scanning after a redesign updates existing variables with the same role path instead of creating duplicates; ambiguous matches are skipped and shown in the preview.
 - Added color roles in the review, with suggestions from layer shape and batch apply per group.
 - Added creation validation, retryable previews and persistent application results.
 - Improved the Design Guide with section choices, final spacing values, full token paths and primitive references.

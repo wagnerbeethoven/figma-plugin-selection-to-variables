@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { selectReviewedCandidates } from "../src/operations";
 import { reconcileReview, matchesSearch } from "../src/review";
-import { buildVariablePlan, resolveAliasValue } from "../src/variable-plan";
+import { buildVariablePlan, resolveAliasValue, roleKey } from "../src/variable-plan";
 import { CLEANUP_PRESETS, detectPreset } from "../src/presets";
 import { auditToCsv, auditToMarkdown, buildAuditLines, buildAuditReport, consistencyScore } from "../src/audit";
 import { renameForCategory, roleFromShape, roleOf, suggestRole, withRole } from "../src/color-role";
@@ -626,4 +626,41 @@ test("a color used in several ways is scoped for each of them unless the user ch
   assert.ok(!scopesForItem({ type: "COLOR", category: "background", roleVotes: { background: 99, border: 1 } }).includes("STROKE_COLOR"), "a role under a tenth of the uses is ignored");
   assert.deepEqual(scopesForItem({ type: "COLOR", category: "text", roleEdited: true, roleVotes: { background: 6, text: 4 } }), ["TEXT_FILL"]);
   assert.deepEqual(scopesForItem({ type: "FLOAT", category: "layout/gap" }), ["GAP"]);
+});
+
+test("role keys ignore generated suffixes and the default state, never real words", () => {
+  assert.equal(roleKey("semantic/color/text/default"), "semantic/color/text");
+  assert.equal(roleKey("semantic/color/text"), "semantic/color/text");
+  assert.equal(roleKey("semantic/color/text/default-k3j9x"), "semantic/color/text");
+  assert.equal(roleKey("semantic/color/text/default-2"), "semantic/color/text");
+  assert.equal(roleKey("semantic/color/action/button-primary"), "semantic/color/action/button-primary");
+  assert.equal(roleKey("semantic/color/text/hover"), "semantic/color/text/hover");
+});
+
+test("a semantic token adopts the existing variable with the same role path and updates its value", () => {
+  const color = (r: number) => ({ r, g: 0.2, b: 0.2, a: 1 });
+  const item = (id: string, name: string, value: ReturnType<typeof color>) => ({ id, name, type: "COLOR" as VariableKind, value, include: true, category: "text", primitiveName: colorPrimitiveName(value), occurrences: 1 });
+  const existing = [{ id: "v1", name: "semantic/color/text/default", type: "COLOR", value: color(0.9) }];
+  const plan = buildVariablePlan([item("a", "semantic/color/text/default-k3j9x", color(0.1))], { namingMode: "semantic" }, existing, []);
+  assert.equal(plan[0].name, "semantic/color/text/default");
+  assert.equal(plan[0].matchedFrom, "semantic/color/text/default-k3j9x");
+  assert.equal(plan[0].action, "update");
+  const unchanged = buildVariablePlan([item("a", "semantic/color/text/default-k3j9x", color(0.9))], { namingMode: "semantic" }, existing, []);
+  assert.equal(unchanged[0].action, "update", "aliasing a primitive still differs from a raw value");
+});
+
+test("role matching stays out of the way when it is ambiguous or not semantic", () => {
+  const value = { r: 0.1, g: 0.2, b: 0.2, a: 1 };
+  const item = (id: string, name: string) => ({ id, name, type: "COLOR" as VariableKind, value, include: true, category: "text", primitiveName: colorPrimitiveName(value), occurrences: 1 });
+  const two = [{ id: "v1", name: "semantic/color/text/default-a1", type: "COLOR", value }, { id: "v2", name: "semantic/color/text/default-b2", type: "COLOR", value }];
+  const ambiguousExisting = buildVariablePlan([item("a", "semantic/color/text/default-c3")], { namingMode: "semantic" }, two, []);
+  assert.equal(ambiguousExisting[0].action, "create");
+  assert.equal(ambiguousExisting[0].matchedFrom, undefined);
+  const one = [{ id: "v1", name: "semantic/color/text/default", type: "COLOR", value }];
+  const twoPlanned = buildVariablePlan([item("a", "semantic/color/text/default-a1"), item("b", "semantic/color/text/default-b2")], { namingMode: "semantic" }, one, []);
+  assert.ok(twoPlanned.every(entry => entry.matchedFrom === undefined), "two new tokens cannot both take one variable");
+  const primitive = buildVariablePlan([item("a", "semantic/color/text/default-a1")], { namingMode: "primitive" }, one, []);
+  assert.equal(primitive[0].matchedFrom, undefined);
+  const wrongType = buildVariablePlan([item("a", "semantic/color/text/default-a1")], { namingMode: "semantic" }, [{ id: "v1", name: "semantic/color/text/default", type: "FLOAT", value: 1 }], []);
+  assert.equal(wrongType[0].matchedFrom, undefined);
 });

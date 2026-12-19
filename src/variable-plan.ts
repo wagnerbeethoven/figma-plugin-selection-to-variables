@@ -7,7 +7,7 @@ export type PlannedItem = { id: string; name: string; type: VariableKind; value:
 export type VariableSnapshot = { id: string; name: string; type: string; value: unknown };
 export type PrimitiveStyle = "value" | "scale";
 export type PlanOptions = { primitiveStyle?: PrimitiveStyle; namingMode?: NamingMode; colorAliasEnabled?: boolean; colorTolerance?: number; scaleSnap?: boolean; matchExisting?: boolean; gridConfig?: GridConfig };
-export type PlanEntry = { item: PlannedItem; name: string; value: unknown; rootName?: string; action: "create" | "reuse" | "update" | "link"; linkedId?: string; linkedName?: string };
+export type PlanEntry = { item: PlannedItem; name: string; matchedFrom?: string; value: unknown; rootName?: string; action: "create" | "reuse" | "update" | "link"; linkedId?: string; linkedName?: string };
 
 export function equalValues(a: unknown, b: unknown): boolean {
   if (a && b && typeof a === "object" && typeof b === "object") {
@@ -52,6 +52,18 @@ function findExistingMatch(item: PlannedItem, value: unknown, library: VariableS
   });
 }
 
+/**
+ * Compares semantic names by role and path: a trailing disambiguation suffix ("-2", "-k3j9x") and a trailing "default" state are ignored.
+ * Real words are never stripped, because a generated suffix always contains a digit.
+ */
+export function roleKey(name: string): string {
+  const parts = name.toLowerCase().split("/");
+  let last = parts.pop() ?? "";
+  last = last.replace(/-(?:\d+|(?=[a-z]*\d)[a-z0-9]{3,7})$/, "");
+  if (last !== "default" || !parts.length) parts.push(last);
+  return parts.join("/");
+}
+
 /** library: variables from the whole file with their resolved value, used only when options.matchExisting is set. */
 export function buildVariablePlan(items: PlannedItem[], options: PlanOptions, target: VariableSnapshot[], roots: VariableSnapshot[], library: VariableSnapshot[] = []): PlanEntry[] {
   const names = new Set<string>(), plannedRoots = new Map<string, { type: string; value: unknown }>();
@@ -77,8 +89,26 @@ export function buildVariablePlan(items: PlannedItem[], options: PlanOptions, ta
     const free = !taken || equalValues(taken.value, value);
     return free && (claims.get(clean)?.size ?? 0) <= 1 ? clean : colorPrimitiveName(value);
   };
+  // Semantic names carry a role path. When no variable has the exact name, adopt the one existing variable with the same role path, but only if the match is unambiguous on both sides.
+  const adopted = new Map<string, string>();
+  if (options.namingMode === "semantic") {
+    const exact = new Set(included.map(item => sanitizeVariableName(item.name)).filter(name => byName.has(name)));
+    const existingByKey = new Map<string, VariableSnapshot[]>();
+    for (const variable of target) if (!exact.has(variable.name)) (existingByKey.get(roleKey(variable.name)) ?? existingByKey.set(roleKey(variable.name), []).get(roleKey(variable.name))!).push(variable);
+    const plannedByKey = new Map<string, PlannedItem[]>();
+    for (const item of included) {
+      const name = sanitizeVariableName(item.name);
+      if (!byName.has(name)) (plannedByKey.get(roleKey(name)) ?? plannedByKey.set(roleKey(name), []).get(roleKey(name))!).push(item);
+    }
+    for (const [key, items] of plannedByKey) {
+      const candidates = (existingByKey.get(key) ?? []).filter(candidate => items.every(item => candidate.type === item.type));
+      if (items.length === 1 && candidates.length === 1) adopted.set(items[0].id, candidates[0].name);
+    }
+  }
   return included.map(item => {
     let name = sanitizeVariableName(item.name);
+    const matchedFrom = adopted.has(item.id) ? name : undefined;
+    if (matchedFrom) name = adopted.get(item.id)!;
     // A color variable still carrying its generated hex name takes the scale name; edited names are left alone.
     if (scale && item.type === "COLOR" && item.name === colorPrimitiveName(item.value as ColorValue)) name = sanitizeVariableName(scaleOrValueName(colorValue(item)));
     const legacyName = item.type === "COLOR" ? legacyColorName(item) : undefined;
@@ -123,7 +153,7 @@ export function buildVariablePlan(items: PlannedItem[], options: PlanOptions, ta
     if (existing && existing.type !== item.type) throw new PlanError("type_conflict", { name });
     const root = rootName ? rootsByName.get(rootName) : undefined;
     const desired = rootName ? { type: "VARIABLE_ALIAS", id: root?.id ?? `new:${rootName}` } : value;
-    return { item, name, value, rootName, action: !existing ? "create" : equalValues(existing.value, desired) ? "reuse" : "update" };
+    return { item, name, matchedFrom, value, rootName, action: !existing ? "create" : equalValues(existing.value, desired) ? "reuse" : "update" };
   });
 }
 
