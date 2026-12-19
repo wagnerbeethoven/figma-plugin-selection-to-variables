@@ -44,6 +44,22 @@ test('scan emits a single consolidated result', async () => {
   assert.equal(b.messages.filter(m => /^(color|text|effect)-styles-result$/.test(m.type)).length, 0);
 });
 
+test('page scope scans every top-level layer and stays until a selection scan', async () => {
+  const b = backend();
+  const other = { id: 'other', type: 'FRAME', name: 'Other', children: [{ id: 'green', type: 'RECTANGLE', name: 'Green', fills: [{ type: 'SOLID', color: { r: 0, g: 1, b: 0 } }] }] };
+  b.figma.currentPage.children = [b.frame, other];
+  await b.send({ type: 'scan-selection', scope: 'page' });
+  const page = b.messages.filter(m => m.type === 'scan-result').pop();
+  assert.equal(page.selectionCount, 2);
+  assert.ok(page.items.some(i => i.type === 'COLOR' && i.value.g === 1));
+  await b.send({ type: 'scan-selection' });
+  assert.equal(b.messages.filter(m => m.type === 'scan-result').pop().selectionCount, 2, 'scope kept when omitted');
+  await b.send({ type: 'scan-selection', scope: 'selection' });
+  const sel = b.messages.filter(m => m.type === 'scan-result').pop();
+  assert.equal(sel.selectionCount, 1);
+  assert.ok(!sel.items.some(i => i.type === 'COLOR' && i.value.g === 1));
+});
+
 test('a stalled read-only preview does not block a selection scan',async()=>{
   const b=backend();
   b.figma.variables.getLocalVariableCollectionsAsync=()=>new Promise(()=>{});

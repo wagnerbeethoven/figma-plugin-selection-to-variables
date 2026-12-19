@@ -16,11 +16,14 @@ function finishScan(requestId = activeScanRequestId) {
   scanRecoveryTimer = undefined;
   if (!pendingRequests.size) setBusy(false);
 }
+import { CLEANUP_PRESETS, detectPreset, type CleanupPresetId } from "./presets";
 import { auditToCsv, auditToMarkdown, buildAuditReport, consistencyScore, type AuditReport } from "./audit";
 import { buildTokenTree, exportFileInfo, formatTokens, type ExportFormat } from "./export-tokens";
 import { type Locale, SUPPORTED_LOCALES, LOCALE_LABELS, t } from "./i18n";
 import {
   buildGridStepName,
+  clusterColors,
+  type ColorValue,
   COMMON_FONT_SIZES,
   COMMON_RADII,
   generateGridScale,
@@ -164,9 +167,11 @@ const colorToleranceEl = document.getElementById("colorTolerance") as HTMLSelect
 const exportButtonEl = document.getElementById("exportButton") as HTMLButtonElement;
 const auditCopyButtonEl = document.getElementById("auditCopyButton") as HTMLButtonElement;
 const auditCsvButtonEl = document.getElementById("auditCsvButton") as HTMLButtonElement;
+const cleanupPresetEl = document.getElementById("cleanupPreset") as HTMLSelectElement;
 const advancedOptionsEl = document.getElementById("advancedOptions") as HTMLDetailsElement;
 const exportFormatEl = document.getElementById("exportFormat") as HTMLSelectElement;
 const scanButtonEl = document.getElementById("scanButton") as HTMLButtonElement;
+const scanPageButtonEl = document.getElementById("scanPageButton") as HTMLButtonElement;
 const createButtonEl = document.getElementById("createButton") as HTMLButtonElement;
 const createApplyButtonEl = document.getElementById("createApplyButton") as HTMLButtonElement;
 const windowToggleButtonEl = document.getElementById("windowToggleButton") as HTMLButtonElement;
@@ -277,6 +282,7 @@ function setLocale(locale: Locale) {
   syncNamingOptions();
   if (!state.busy) {
     scanButtonEl.textContent = t("btn_scan", locale);
+    scanPageButtonEl.textContent = t("btn_scan_page", locale);
     createButtonEl.textContent = t("btn_create", locale);
     createApplyButtonEl.textContent = t("btn_create_apply", locale);
   }
@@ -481,7 +487,13 @@ tabButtonEls.forEach((btn, index) => {
 scanButtonEl.addEventListener("click", () => {
   setBusy(true, "scan", t("backend_scanning", state.locale));
   summaryEl.textContent = "";
-  sendPluginMessage({ type: "scan-selection", locale: state.locale, namingMode: namingModeEl.value });
+  sendPluginMessage({ type: "scan-selection", scope: "selection", locale: state.locale, namingMode: namingModeEl.value });
+});
+
+scanPageButtonEl.addEventListener("click", () => {
+  setBusy(true, "scan", t("backend_scanning", state.locale));
+  summaryEl.textContent = "";
+  sendPluginMessage({ type: "scan-selection", scope: "page", locale: state.locale, namingMode: namingModeEl.value });
 });
 
 generateButtonEl.addEventListener("click", () => {
@@ -579,6 +591,60 @@ createApplyButtonEl.addEventListener("click", () => {
   requestSelectedCreation(true);
 });
 
+/** Value an item will have after the current grid and scale-snap settings are applied. */
+function snappedValue(item: UiItem): UiItem["value"] {
+  if (item.type !== "FLOAT") return item.value;
+  const purpose = numericPurpose(item.category);
+  let value: UiItem["value"] = item.value;
+  const config = getGridConfig();
+  if (purpose === "spacing" && config.enabled) {
+    value = config.snapMode === "exact" ? Number(item.value) : snapToScale(Number(item.value), generateGridScale(config.baseUnit, config.customSteps));
+  }
+  if (scaleSnapEl.checked && (purpose === "radius" || purpose === "typography/font-size")) {
+    value = snapToScale(Number(item.value), purpose === "radius" ? COMMON_RADII : COMMON_FONT_SIZES);
+  }
+  return value;
+}
+
+/** Consistency score the selection would have after applying the current options. */
+function projectedScore(): number | null {
+  const tolerance = getColorTolerance();
+  const included = state.items.filter(item => item.include);
+  const absorbed = clusterColors(
+    included.filter(item => item.type === "COLOR").map(item => ({ id: item.id, value: item.value as ColorValue, weight: item.occurrences ?? 1 })),
+    tolerance
+  );
+  const projected = included.filter(item => !absorbed.has(item.id)).map(item => ({ ...item, value: snappedValue(item) }));
+  return consistencyScore(buildAuditReport(projected, 4, state.colorStyles.map(s => ({ name: s.name, value: s.value }))));
+}
+
+function syncPresetSelect() {
+  cleanupPresetEl.value = detectPreset({
+    colorTolerance: colorToleranceEl.value,
+    scaleSnap: scaleSnapEl.checked,
+    matchExisting: matchExistingEl.checked,
+    gridEnabled: gridEnabledEl.checked,
+    gridBaseUnit: gridBaseUnitSelectEl.value,
+  });
+}
+
+cleanupPresetEl.addEventListener("change", () => {
+  const id = cleanupPresetEl.value as CleanupPresetId;
+  if (id === "custom") return;
+  const preset = CLEANUP_PRESETS[id];
+  const set = (el: HTMLInputElement | HTMLSelectElement, value: string | boolean) => {
+    if (typeof value === "boolean") (el as HTMLInputElement).checked = value; else el.value = value;
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+  };
+  set(colorToleranceEl, preset.colorTolerance);
+  set(scaleSnapEl, preset.scaleSnap);
+  set(matchExistingEl, preset.matchExisting);
+  set(gridEnabledEl, preset.gridEnabled);
+  if (preset.gridEnabled) set(gridBaseUnitSelectEl, preset.gridBaseUnit);
+  syncPresetSelect();
+});
+[colorToleranceEl, scaleSnapEl, matchExistingEl, gridEnabledEl, gridBaseUnitSelectEl].forEach(el => el.addEventListener("change", syncPresetSelect));
+
 function downloadText(filename: string, mime: string, text: string) {
   const url = URL.createObjectURL(new Blob([text], { type: mime }));
   const link = document.createElement("a");
@@ -622,16 +688,7 @@ exportButtonEl.addEventListener("click", () => {
   persistPrefs();
   const exportItems = state.items.filter((item) => item.include).map(item => {
     const alias = computeAliasPreview(item);
-    let value = item.value;
-    if (item.type === "FLOAT" && numericPurpose(item.category) === "spacing" && getGridConfig().enabled) {
-      const config = getGridConfig();
-      value = config.snapMode === "exact" ? Number(item.value) : snapToScale(Number(item.value), generateGridScale(config.baseUnit, config.customSteps));
-    }
-    if (item.type === "FLOAT" && scaleSnapEl.checked) {
-      const purpose = numericPurpose(item.category);
-      if (purpose === "radius" || purpose === "typography/font-size") value = snapToScale(Number(item.value), purpose === "radius" ? COMMON_RADII : COMMON_FONT_SIZES);
-    }
-    return { ...item, value, primitiveName: alias ?? item.name };
+    return { ...item, value: snappedValue(item), primitiveName: alias ?? item.name };
   });
 
   if (exportItems.length === 0) {
@@ -1040,9 +1097,11 @@ function renderAuditReport() {
   const loc = state.locale;
   const report = buildAuditReport(state.items, 4, state.colorStyles.map(s => ({ name: s.name, value: s.value })));
   const score = consistencyScore(report);
+  const projected = projectedScore();
   const list = (values: number[]) => values.slice(0, 8).join(", ") + (values.length > 8 ? "…" : "");
   const lines = [
     ...(score === null ? [] : [t("audit_score", loc, { score })]),
+    ...(score !== null && projected !== null && projected !== score ? [t("audit_score_projected", loc, { score: projected })] : []),
     t("audit_colors", loc, report.colors),
     t("audit_font_sizes", loc, { unique: report.fontSizes.unique, off: report.fontSizes.offScale.length, list: list(report.fontSizes.offScale) }),
     t("audit_spacing", loc, { unique: report.spacing.unique, off: report.spacing.offGrid.length, list: list(report.spacing.offGrid) }),
@@ -1501,6 +1560,7 @@ function setBusy(busy: boolean, action: "scan" | "create" | "create-apply" | nul
   syncStepUI();
 
   scanButtonEl.disabled = busy;
+  scanPageButtonEl.disabled = busy;
   createButtonEl.disabled = busy;
   createApplyButtonEl.disabled = busy;
   exportButtonEl.disabled = busy;
@@ -1573,6 +1633,7 @@ function applyPrefs(prefs: Partial<UiPrefs>) {
   if (typeof prefs.matchExisting === "boolean") matchExistingEl.checked = prefs.matchExisting;
   if (typeof prefs.scaleSnap === "boolean") scaleSnapEl.checked = prefs.scaleSnap;
   if (typeof prefs.colorTolerance === "string" && Array.from(colorToleranceEl.options).some(o => o.value === prefs.colorTolerance)) colorToleranceEl.value = prefs.colorTolerance;
+  syncPresetSelect();
   // Keep Advanced closed by default, but open it when a saved choice is active so it is never hidden.
   if (matchExistingEl.checked || scaleSnapEl.checked || Number(colorToleranceEl.value) > 0) advancedOptionsEl.open = true;
   updateGridConfigVisibility();

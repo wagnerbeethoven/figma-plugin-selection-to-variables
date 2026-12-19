@@ -233,6 +233,8 @@ type ScanRequest = {
   namingMode?: NamingMode;
   type: "scan-selection";
   locale?: Locale;
+  /** "page" scans every top-level layer of the current page. Later operations keep using that scope until the next scan. */
+  scope?: "selection" | "page";
 };
 
 type LoadPrefsRequest = {
@@ -295,7 +297,8 @@ figma.ui.onmessage = (message) => {
     void loadStartupData().catch((error) => postFeedback("error", String(error)));
     return;
   }
-  const selection = [...figma.currentPage.selection];
+  if (message.type === "scan-selection" && message.scope) scanScope = message.scope;
+  const selection = scanScope === "page" ? [...figma.currentPage.children] : [...figma.currentPage.selection];
   messageQueue = messageQueue.then(async () => {
     operationSelection = selection;
     activeRequestId = typeof message.requestId === "number" ? message.requestId : undefined;
@@ -311,6 +314,7 @@ figma.ui.onmessage = (message) => {
 };
 
 let operationSelection: readonly SceneNode[] | null = null;
+let scanScope: "selection" | "page" = "selection";
 function currentSelection() { return operationSelection ?? figma.currentPage.selection; }
 
 const handleMessage = async (
@@ -432,6 +436,8 @@ figma.on("selectionchange", () => {
   });
 
   if (autoScanSelection) {
+    // Following the selection is an explicit opt-in, so it replaces a page-wide scope.
+    scanScope = "selection";
     scheduleAutoScan();
   }
 });

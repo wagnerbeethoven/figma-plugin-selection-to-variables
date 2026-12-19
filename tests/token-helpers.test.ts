@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { selectReviewedCandidates } from "../src/operations";
 import { reconcileReview, matchesSearch } from "../src/review";
 import { buildVariablePlan, resolveAliasValue } from "../src/variable-plan";
+import { CLEANUP_PRESETS, detectPreset } from "../src/presets";
 import { auditToCsv, auditToMarkdown, buildAuditReport, consistencyScore } from "../src/audit";
 import { primitiveName, suggestedName, semanticContext, disambiguateTokenNames } from "../src/naming";
 
@@ -438,6 +439,13 @@ test("consistency score, CSV and Markdown exports follow the report", () => {
   assert.ok(csv.includes("summary,consistency_score,56"));
   assert.ok(csv.includes("font_sizes,off_scale_values,15"));
   assert.equal(auditToMarkdown("Report", ["a", "b"]), "# Report\n\n- a\n- b\n");
+});
+
+test("detectPreset recognizes presets and reports custom otherwise", () => {
+  assert.equal(detectPreset(CLEANUP_PRESETS.cleanup), "cleanup");
+  assert.equal(detectPreset(CLEANUP_PRESETS.aggressive), "aggressive");
+  assert.equal(detectPreset({ ...CLEANUP_PRESETS.conservative, gridBaseUnit: "4" }), "conservative", "grid unit ignored when grid is off");
+  assert.equal(detectPreset({ ...CLEANUP_PRESETS.cleanup, colorTolerance: "1" }), "custom");
 });
 
 test("variable plan snaps font sizes and radii to a standard scale and aliases the primitive", () => {

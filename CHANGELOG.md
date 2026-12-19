@@ -19,6 +19,9 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - "Merge near-identical colors" option (Off, Low, Medium, High). Colors within a perceptual distance (OKLab) alias to the most used one; alpha must match. Applies to variables only; color styles keep their original values.
 - Creation preview shows how many properties and layers "Create and apply" will bind.
 - Consistency report shows a 0-100 score and can be copied as Markdown or downloaded as CSV.
+- "Scan whole page" button next to "Scan selection". The scope stays until the next scan; following the selection (auto-refresh) switches back to the selection.
+- Presets in Advanced (Conservative, Cleanup, Aggressive) set tolerance, scale snap, bind-to-existing and grid together; the selector shows "Custom" when options are changed by hand.
+- Consistency report also shows the score expected after applying the current options.
 - The merge, scale-snap and bind-to-existing options now sit in a collapsible "Advanced" block that opens by itself when one of them is active.
 - Export formats: JSON (default), DTCG / Style Dictionary, CSS custom properties and Tailwind config.
 - "Undo last application" restores layers changed by Create and apply (fills, strokes, effects, style ids, radii, spacing, padding, text size/line height/styles). Created variables and styles are kept.

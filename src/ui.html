@@ -1112,6 +1112,16 @@
           <details id="advancedOptions" class="audit-report">
             <summary data-i18n="advanced_options">Advanced: merge similar colors, snap scales, reuse variables</summary>
 
+          <div class="field">
+            <label class="field-label" for="cleanupPreset" data-i18n="field_preset">Preset</label>
+            <select id="cleanupPreset">
+              <option value="custom" data-i18n="preset_custom">Custom</option>
+              <option value="conservative" data-i18n="preset_conservative">Conservative (reuse only)</option>
+              <option value="cleanup" data-i18n="preset_cleanup">Cleanup (recommended)</option>
+              <option value="aggressive" data-i18n="preset_aggressive">Aggressive (review first)</option>
+            </select>
+          </div>
+
           <label class="toggle">
             <input id="matchExistingEnabled" type="checkbox" />
             <span data-i18n="toggle_match_existing">Bind to existing variables with the same value</span>
@@ -1144,6 +1154,7 @@
           <div class="scan-cta">
             <p data-i18n="scan_cta_desc">Select Groups, Frames, or Sections in Figma, then scan to extract tokens.</p>
             <button class="btn-primary" data-loading="false" id="scanButton" style="width:auto;padding:8px 20px;">Scan selection</button>
+            <button class="btn-ghost" id="scanPageButton" data-i18n="btn_scan_page" style="width:auto;">Scan whole page</button>
           </div>
 
           <p class="summary-text" id="summary"></p>
