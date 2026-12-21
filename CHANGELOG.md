@@ -10,6 +10,7 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Internal
 
 - Message types between the UI and the backend moved from `src/code.ts` to `src/shared/protocol.ts`. `UiMessage` is what the backend handles; `BackendMessage` is what it posts, sent only through `postToUi` and handled by a typed `BackendHandlers` map in the UI.
+- UI flow tests run the real UI bundle in a happy-dom document instead of a hand-written DOM double (new dev dependency `happy-dom`).
 - `src/shared/i18n.ts` (975 lines) split into one file per language in `src/shared/locales/`; `i18n.ts` keeps the locale list and `t()`.
 - `src/ui.ts` (1317 lines) split into `ui/ui-wizard`, `ui-actions`, `ui-destination`, `ui-render`, `ui-messages` and `ui-locale`; the entry file keeps the event wiring and startup. The two values that were module-level `let`s moved into `review`.
 - `src/code.ts` (1050 lines) split into `backend/session`, `scan`, `variables`, `styles` and `binding`; the entry file keeps only startup and message routing. Removed three UI handlers for messages the backend never sent.

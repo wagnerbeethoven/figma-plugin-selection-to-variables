@@ -1,34 +1,38 @@
-const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm'),esbuild=require('esbuild');
+const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), esbuild = require('esbuild');
+const { Window } = require('happy-dom');
 
-// Small DOM double for exercising the real UI message/navigation handlers.
-function fixture({ legacyStrings = false } = {}) {
-  let document;
-  class Element {
-    constructor(tag='div'){this.tagName=tag;this.attrs={};this.dataset={};this.style={};this.children=[];this.listeners={};this.value='';this.checked=false;this.disabled=false;}
-    setAttribute(k,v){this.attrs[k]=String(v);if(k==='id')this.id=v;if(k==='class')this.className=v;if(k.startsWith('data-'))this.dataset[k.slice(5).replace(/-([a-z])/g,(_,c)=>c.toUpperCase())]=String(v);}
-    removeAttribute(k){delete this.attrs[k];}
-    get classList(){return {toggle:(c,force)=>{const set=new Set((this.className??'').split(' '));const add=force??!set.has(c);add?set.add(c):set.delete(c);this.className=[...set].join(' ');return add;}};}
-    append(...els){this.children.push(...els);} appendChild(el){this.append(el);return el;} insertBefore(el){this.children.unshift(el);} replaceChildren(...els){this.children=els;}
-    addEventListener(k,fn){(this.listeners[k]??=[]).push(fn);} fire(k){for(const fn of this.listeners[k]??[])fn({target:this,preventDefault(){}});}
-    focus(){document.activeElement=this;} remove(){} showModal(){} close(){}
-    contains(el){return this===el||this.children.some(child=>child.contains(el));}
-    get firstChild(){return this.children[0];}
-    set innerHTML(html){this.children=parse(html);} get innerHTML(){return '';}
-    set textContent(text){this.text=String(text);this.children=[];} get textContent(){return this.text??'';}
-    querySelectorAll(selector){const result=[];const walk=n=>{for(const c of n.children){if(match(c,selector))result.push(c);walk(c);}};walk(this);return result;}
-    querySelector(s){return this.querySelectorAll(s)[0]??null;}
+// Real DOM (happy-dom) around the real UI bundle. The page is the template without its style and script slots.
+const bundleSource = esbuild.buildSync({ entryPoints: ['src/ui.ts'], bundle: true, write: false, format: 'iife', define: { PLUGIN_VERSION: '"test"', PLUGIN_BUILD_DATE: '"2026-10-10"' } }).outputFiles[0].text;
+const template = fs.readFileSync('src/ui.html', 'utf8');
+const bodyHtml = template.slice(template.indexOf('<body'), template.indexOf('</body>')).replace(/<body[^>]*>/, '');
+
+function fixture({ legacyStrings = false, language = 'pt-BR' } = {}) {
+  const window = new Window({ url: 'https://localhost/' });
+  const document = window.document;
+  document.body.innerHTML = bodyHtml;
+  Object.defineProperty(window.navigator, 'language', { value: language });
+
+  const sent = [], timers = new Map();
+  let timerId = 0;
+  Object.defineProperty(window, 'parent', { value: { postMessage: ({ pluginMessage }) => sent.push(pluginMessage) } });
+  window.setTimeout = (fn, ms) => { timers.set(++timerId, { fn, ms }); return timerId; };
+  window.clearTimeout = id => { timers.delete(id); };
+
+  // Test helpers: fire() dispatches a bubbling event; query results are arrays so .at() works.
+  const proto = window.HTMLElement.prototype;
+  proto.fire = function (type) { this.dispatchEvent(new window.Event(type, { bubbles: true })); };
+  for (const target of [window.HTMLElement.prototype, document]) {
+    const original = target.querySelectorAll;
+    target.querySelectorAll = function (selector) { return Array.from(original.call(this, selector)); };
   }
-  function match(el,s){const cls=s.match(/\.([\w-]+)/);if(cls&&!(el.className??'').split(' ').includes(cls[1]))return false;const tag=s.match(/^([a-z]+)/);if(tag&&el.tagName!==tag[1])return false;for(const m of s.matchAll(/\[([\w-]+)(?:=["']?([^"'\]]+)["']?)?\]/g)){if(!(m[1] in el.attrs))return false;if(m[2]&&el.attrs[m[1]]!==m[2])return false;}return true;}
-  function parse(html){const root=new Element(),stack=[root];for(const m of html.matchAll(/<\/?([\w-]+)([^>]*)>/g)){const tag=m[1];if(['style','script','svg','path'].includes(tag))continue;if(m[0].startsWith('</')){if(stack.length>1)stack.pop();continue;}const el=new Element(tag);for(const a of m[2].matchAll(/([\w-]+)(?:="([^"]*)")?/g))el.setAttribute(a[1],a[2]??'');el.checked='checked'in el.attrs;el.value=el.attrs.value??'';stack.at(-1).append(el);if(!['input','br','meta','link','hr'].includes(tag)&&!m[0].endsWith('/>'))stack.push(el);}return root.children;}
-  const body=new Element('body');body.innerHTML=fs.readFileSync('src/ui.html','utf8').replace(/<style>[\s\S]*?<\/style>/,'');
-  document={body,documentElement:new Element('html'),createElement:tag=>new Element(tag),createTextNode:text=>{const el=new Element('#text');el.textContent=text;return el;},getElementById:id=>{const walk=n=>n.id===id?n:n.children.map(walk).find(Boolean);return walk(body)??null;},querySelectorAll:s=>body.querySelectorAll(s),querySelector:s=>body.querySelector(s)};
-  const sent=[],listeners={},timers=new Map();let timerId=0;
-  const window={parent:{postMessage:({pluginMessage})=>sent.push(pluginMessage)},addEventListener:(k,fn)=>(listeners[k]??=[]).push(fn),setTimeout:(fn,ms)=>{timers.set(++timerId,{fn,ms});return timerId;},clearTimeout:id=>timers.delete(id)};
-  const source=esbuild.buildSync({entryPoints:['src/ui.ts'],bundle:true,write:false,format:'iife',define:{PLUGIN_VERSION:'"test"',PLUGIN_BUILD_DATE:'"2026-10-10"'}}).outputFiles[0].text;
-  const context = vm.createContext({document,window,navigator:{language:'pt-BR'},console,setTimeout,clearTimeout});
-  if (legacyStrings) vm.runInContext('String.prototype.replaceAll = undefined', context);
-  vm.runInContext(source, context);
-  return {document,sent,timers,receive:message=>{for(const fn of listeners.message??[])fn({data:{pluginMessage:message}});}};
+  if (!proto.showModal) { proto.showModal = function () {}; proto.close = function () {}; }
+
+  if (legacyStrings) window.eval('String.prototype.replaceAll = undefined');
+  window.eval(bundleSource);
+  return {
+    document, sent, timers,
+    receive: pluginMessage => window.dispatchEvent(new window.MessageEvent('message', { data: { pluginMessage } })),
+  };
 }
 
 test('startup and controls work without String.replaceAll', () => {
@@ -151,15 +155,15 @@ test('preview timeout offers retry, rejects late responses and enables creation 
   [...ui.timers.values()].find(t=>t.ms===15000).fn();
   assert.equal(get('createButton').disabled,true);
   assert.match(get('creationPreview').querySelector('p').textContent,/não respondeu/);
-  assert.equal(get('creationPreview').attrs['aria-busy'],'false');
+  assert.equal(get('creationPreview').getAttribute('aria-busy'),'false');
   ui.receive({type:'creation-preview',requestId:first.requestId,entries:[]});
   assert.equal(get('createButton').disabled,true);
   get('creationPreview').querySelector('button').fire('click');
   const retry=ui.sent.at(-1);assert.ok(retry.requestId>first.requestId);
-  assert.equal(get('creationPreview').attrs['aria-busy'],'true');
+  assert.equal(get('creationPreview').getAttribute('aria-busy'),'true');
   ui.receive({type:'creation-preview',requestId:retry.requestId,entries:[{name:'primitive/spacing/16',action:'create'}]});
   assert.equal(get('createButton').disabled,false);
-  assert.equal(get('creationPreview').attrs['aria-busy'],'false');
+  assert.equal(get('creationPreview').getAttribute('aria-busy'),'false');
 });
 
 test('preview error keeps reviewed data and offers a repeat action',()=>{
@@ -268,8 +272,8 @@ for(const [locale,prefix,language] of [['en','Duplicate variable name','Language
     const request=ui.sent.at(-1);
     ui.receive({type:'creation-preview',requestId:request.requestId,error:'Duplicate variable name',errorDetail:{code:'duplicate_name',params:{name:'token/按钮🎨'}}});
     assert.ok(get('creationPreview').querySelector('p').textContent.startsWith(prefix));assert.match(get('creationPreview').querySelector('p').textContent,/token\/按钮🎨/);
-    assert.equal(get('localeSelect').attrs['aria-label'],language);
-    assert.notEqual(ui.document.querySelector('[role=tablist]').attrs['aria-label'],'aria_token_types');
+    assert.equal(get('localeSelect').getAttribute('aria-label'),language);
+    assert.notEqual(ui.document.querySelector('[role=tablist]').getAttribute('aria-label'),'aria_token_types');
   });
 }
 
