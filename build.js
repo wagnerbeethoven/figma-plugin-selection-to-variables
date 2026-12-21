@@ -6,6 +6,7 @@ const isWatch = process.argv.includes("--watch");
 const root = __dirname;
 const distDir = path.join(root, "dist");
 const uiSource = path.join(root, "src", "ui.html");
+const uiStyle = path.join(root, "src", "ui.css");
 const uiTarget = path.join(distDir, "ui.html");
 
 const pkg = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
@@ -41,7 +42,7 @@ async function run() {
 
   if (isWatch) {
     await ctx.watch();
-    fs.watch(uiSource, () => {
+    for (const file of [uiSource, uiStyle]) fs.watch(file, () => {
       try { inlineUiScript(); }
       catch (error) { console.error("UI template update failed:", error); }
     });
@@ -55,7 +56,8 @@ async function run() {
 }
 
 function inlineUiScript() {
-  const html = fs.readFileSync(uiSource, "utf8");
+  const css = fs.readFileSync(uiStyle, "utf8");
+  const html = fs.readFileSync(uiSource, "utf8").replace("<!-- UI_STYLE -->", () => `<style>\n${css}</style>`);
   const uiScript = fs.readFileSync(path.join(distDir, "ui.js"), "utf8");
   const startupGuard = `
 function reportUiError(error) {

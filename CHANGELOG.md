@@ -9,6 +9,7 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Internal
 
+- Styles moved from `src/ui.html` to `src/ui.css` and are inlined into `dist/ui.html` by the build; the watch test covers CSS changes. GitHub Actions runs `npm run check` and `npm run build` on every push and pull request.
 - Source split into `src/backend`, `src/shared` and `src/ui`; docs moved to `docs/`; local settings are no longer tracked.
 - Added ESLint (`npm run lint`), `npm run typecheck` and `npm run check`; removed the dead code the linter found.
 

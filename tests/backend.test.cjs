@@ -125,7 +125,8 @@ test('watch regenerates final HTML for script and template changes', async () =>
   fs.writeFileSync(path.join(fixture, 'package.json'), '{"version":"test"}');
   fs.writeFileSync(path.join(fixture, 'src/code.ts'), 'console.log("backend");');
   fs.writeFileSync(path.join(fixture, 'src/ui.ts'), 'console.log("first-script");');
-  fs.writeFileSync(path.join(fixture, 'src/ui.html'), '<!-- UI_SCRIPT -->');
+  fs.writeFileSync(path.join(fixture, 'src/ui.html'), '<!-- UI_STYLE --><!-- UI_SCRIPT -->');
+  fs.writeFileSync(path.join(fixture, 'src/ui.css'), 'body{color:first-style}');
   const child = spawn(process.execPath, ['build.js', '--watch'], { cwd: fixture, windowsHide: true, stdio: 'ignore' });
   const output = path.join(fixture, 'dist/ui.html');
   async function waitFor(text) {
@@ -140,9 +141,12 @@ test('watch regenerates final HTML for script and template changes', async () =>
     await waitFor('first-script');
     fs.writeFileSync(path.join(fixture, 'src/ui.ts'), 'console.log("updated-script");');
     await waitFor('updated-script');
-    fs.writeFileSync(path.join(fixture, 'src/ui.html'), '<div>updated-template</div><!-- UI_SCRIPT -->');
+    fs.writeFileSync(path.join(fixture, 'src/ui.css'), 'body{color:updated-style}');
+    await waitFor('updated-style');
+    fs.writeFileSync(path.join(fixture, 'src/ui.html'), '<div>updated-template</div><!-- UI_STYLE --><!-- UI_SCRIPT -->');
     await waitFor('updated-template');
     assert.match(fs.readFileSync(output, 'utf8'), /updated-script/);
+    assert.match(fs.readFileSync(output, 'utf8'), /updated-style/);
   } finally {
     const stopped = new Promise(resolve => child.once('exit', resolve));
     child.kill();
