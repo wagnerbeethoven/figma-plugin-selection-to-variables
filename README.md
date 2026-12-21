@@ -191,6 +191,7 @@ npm run lint
   - `naming.ts`, `shared.ts`, `plan-errors.ts` - naming rules, common helpers and plan errors
   - `i18n.ts`, `guide-i18n.ts` - interface and documentation strings
 - `src/ui/` - code that only runs in the plugin UI:
+  - `ui-wizard.ts` (steps, tabs, counts), `ui-actions.ts` (scan, preview and creation requests, busy state, toasts), `ui-destination.ts` (collection, mode, grid and naming options, saved preferences), `ui-render.ts` (review and Design Guide rendering), `ui-messages.ts` (backend message handlers), `ui-locale.ts` (language)
   - `ui-context.ts` (types, DOM references, review state), `ui-cards.ts` and `ui-preview.ts` (review cards, pagination, creation preview), `ui-roles.ts` (role suggestions)
   - `ui-options.ts`, `ui-presets.ts`, `ui-audit.ts`, `ui-about.ts` (option readers, presets, report panel, About dialog), `ui-format.ts`, `ui-dom.ts` (formatting and browser helpers)
   - `audit.ts`, `presets.ts`, `review.ts`, `export-tokens.ts` - consistency report, cleanup presets, review reconciliation and JSON/DTCG/CSS/Tailwind output

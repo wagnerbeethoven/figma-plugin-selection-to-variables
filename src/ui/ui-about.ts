@@ -9,7 +9,6 @@ export function syncAboutDate(locale: Locale) {
   aboutBuildDateEl.textContent = formatBuildDate(PLUGIN_BUILD_DATE, locale);
 }
 
-
 export function renderWhatsNew(locale: Locale) {
   whatsNewSummaryEl.textContent = t("whats_new_title", locale, { version: PLUGIN_VERSION });
   const items = [

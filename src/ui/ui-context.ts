@@ -94,7 +94,6 @@ export type UiTextStyleDiagnostics = {
   styleCandidatesGenerated: number;
 };
 
-
 // ── DOM refs ──
 export const searchEl = document.getElementById("reviewSearch") as HTMLInputElement;
 export const previewEl = document.getElementById("creationPreview") as HTMLDivElement;
@@ -181,7 +180,6 @@ export const tabTypographyEl = document.getElementById("tabTypography") as HTMLB
 export const tabSizesEl = document.getElementById("tabSizes") as HTMLButtonElement;
 export const tabEffectsEl = document.getElementById("tabEffects") as HTMLButtonElement;
 
-
 // ── State ──
 export const state: {
   items: UiItem[];
@@ -246,4 +244,10 @@ export const preview = {
 /** Pending timers of the review lists. */
 export const review = {
   searchTimer: undefined as number | undefined,
+  /** Naming mode of the last scan result, to tell a mode switch from a rescan. */
+  lastScannedNaming: undefined as string | undefined,
+  /** Inputs of the last consistency report; the report is skipped while they are unchanged. */
+  lastAudit: null as { items: unknown; styles: unknown; contrast: unknown; key: string } | null,
 };
+export const modeNameEl = document.getElementById("modeName") as HTMLInputElement;
+export const modeStatusEl = document.getElementById("modeStatus") as HTMLElement;
