@@ -189,7 +189,7 @@ npm run lint
   - `variable-meta.ts` - scopes and code syntax for new variables
   - `color-role.ts` - color roles and the rules that suggest them; `contrast.ts` - contrast math
   - `naming.ts`, `shared.ts`, `plan-errors.ts` - naming rules, common helpers and plan errors
-  - `i18n.ts`, `guide-i18n.ts` - interface and documentation strings
+  - `i18n.ts` (locale list and `t()`), `locales/en.ts`, `pt-BR.ts`, `es.ts` (one file per language), `guide-i18n.ts` - interface and documentation strings
 - `src/ui/` - code that only runs in the plugin UI:
   - `ui-wizard.ts` (steps, tabs, counts), `ui-actions.ts` (scan, preview and creation requests, busy state, toasts), `ui-destination.ts` (collection, mode, grid and naming options, saved preferences), `ui-render.ts` (review and Design Guide rendering), `ui-messages.ts` (backend message handlers), `ui-locale.ts` (language)
   - `ui-context.ts` (types, DOM references, review state), `ui-cards.ts` and `ui-preview.ts` (review cards, pagination, creation preview), `ui-roles.ts` (role suggestions)
