@@ -176,7 +176,7 @@ npm run lint
 
 ## Project Structure
 
-- `src/code.ts`, `src/ui.ts`, `src/ui.html` - the two entry points (plugin backend and UI) and the UI template. The build bundles them into `dist/`
+- `src/code.ts`, `src/ui.ts`, `src/ui.html`, `src/ui.css` - the two entry points (plugin backend and UI), the UI template and its styles. `src/shared/protocol.ts` holds the message types between them. The build bundles them into `dist/`
 - `src/backend/` - code that only runs in the plugin backend:
   - `scan-items.ts` collects token candidates (colors, text, sizes, spacing) from layers; `style-candidates.ts` reads and names text, color and effect styles
   - `value-helpers.ts`, `node-access.ts` - value helpers, type guards and typed access to node properties

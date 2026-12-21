@@ -1,156 +1,18 @@
+import type { UiMessage, CreatePayload, CreateTextStylesPayload, CreateColorStylesPayload, CreateEffectStylesPayload, ScanPayload, FeedbackPayload, BackendReadyPayload, CollectionsLoadedPayload, VariableDraft } from "./shared/protocol";
 import { collectContrast } from "./backend/contrast-scan";
 import type { ContrastScan } from "./shared/contrast";
 import { applyNewVariableMeta } from "./shared/variable-meta";
 import { beginJournal, journalNode, journalSize, undoJournal } from "./backend/undo-journal";
 import { applyModeValues, ensureMode } from "./backend/second-mode";
-import { flattenSelection, collectColorItems, collectTextItems, collectSizeItems, setNamingMode, type RawItem, type ItemGroup } from "./backend/scan-items";
-import { generateDesignSystem, type GenerateDesignSystemPayload } from "./backend/design-guide";
+import { flattenSelection, collectColorItems, collectTextItems, collectSizeItems, setNamingMode, type RawItem } from "./backend/scan-items";
+import { generateDesignSystem } from "./backend/design-guide";
 import { PlanError, formatPlanError } from "./shared/plan-errors";
 import { buildVariablePlan, resolveAliasValue, type VariableSnapshot } from "./shared/variable-plan";
-import { disambiguateTokenNames, type NamingMode, type TokenBinding } from "./shared/naming";
+import { disambiguateTokenNames } from "./shared/naming";
 import { selectReviewedCandidates } from "./backend/operations";
-import { type GridConfig, type VariableKind } from "./shared/shared";
 import { type Locale, t } from "./shared/i18n";
 import { applyTextStyleSignature, cloneEffects, collectColorStyleCandidatesFromNodes, collectEffectStyleCandidatesFromNodes, collectTextStyleCandidatesFromNodes, emptyTextStyleDiagnostics, isAllowedSelectionNode, serializeEffects, type ColorStyleCandidate, type EffectStyleCandidate, type TextStyleCandidate, type TextStyleDiagnostics } from "./backend/style-candidates";
 import { hasEffectOffset, hasUniformCornerRadius, isRgbaValue, isSupportedVariableKind, numberKey, rgbaKey, solidPaintFromRgba, stringKey, type RgbaValue } from "./backend/value-helpers";
-
-
-
-
-
-
-type VariableDraft = {
-  occurrences?: number;
-  category?: string;
-  primitiveName?: string;
-  bindings?: TokenBinding[];
-  id: string;
-  include: boolean;
-  group: ItemGroup;
-  name: string;
-  type: VariableKind;
-  value: RgbaValue | string | number;
-};
-
-type ScanPayload = {
-  requestId?: number;
-  type: "scan-result";
-  items: RawItem[];
-  contrast?: ContrastScan;
-  colorStyles: Array<{
-    key: string;
-    name: string;
-    category: string;
-    value: RgbaValue;
-    occurrences: number;
-  }>;
-  effectStyles: Array<{
-    key: string;
-    name: string;
-    category: string;
-    effects: Array<Record<string, unknown>>;
-    occurrences: number;
-  }>;
-  textStyles: Array<{
-    key: string;
-    name: string;
-    occurrences: number;
-    signature: {
-      fontName: {
-        family: string;
-        style: string;
-      };
-      fontSize: number;
-      lineHeight: {
-        unit: string;
-        value?: number;
-      };
-      letterSpacing: {
-        unit: string;
-        value: number;
-      };
-      paragraphSpacing: number;
-      textCase: string;
-      textDecoration: string;
-    };
-  }>;
-  selectionCount: number;
-  repeatedCount: number;
-  textStyleDiagnostics: TextStyleDiagnostics;
-  selectedNodeTypes: string[];
-  acceptedNodeTypes: string[];
-};
-
-type FeedbackPayload = {
-  type: "action-feedback";
-  level: "info" | "success" | "warning" | "error";
-  message: string;
-};
-
-type BackendReadyPayload = {
-  type: "backend-ready";
-};
-
-type CollectionsLoadedPayload = {
-  type: "collections-loaded";
-  collections: Array<{
-    name: string;
-    modes: string[];
-  }>;
-};
-
-
-type CreatePayload = {
-  type: "create-variables" | "preview-variables";
-  collectionName: string;
-  modeName: string;
-  bindToSelection: boolean;
-  items: VariableDraft[];
-  namingMode?: NamingMode;
-  gridConfig?: GridConfig;
-  colorAliasEnabled?: boolean;
-  colorTolerance?: number;
-  scaleSnap?: boolean;
-  matchExisting?: boolean;
-  primitiveStyle?: "value" | "scale";
-};
-
-type CreateTextStylesPayload = {
-  type: "create-text-styles";
-  applyToSelection: boolean;
-  styles?: Array<{
-    key: string;
-    name: string;
-  }>;
-};
-
-type CreateColorStylesPayload = {
-  type: "create-color-styles";
-  applyToSelection: boolean;
-  styles?: Array<{
-    key: string;
-    name: string;
-  }>;
-};
-
-type CreateEffectStylesPayload = {
-  type: "create-effect-styles";
-  applyToSelection: boolean;
-  styles?: Array<{
-    key: string;
-    name: string;
-  }>;
-};
-
-type ScanRequest = {
-  namingMode?: NamingMode;
-  type: "scan-selection";
-  locale?: Locale;
-  /** "page" scans every top-level layer of the current page. Later operations keep using that scope until the next scan. */
-  scope?: "selection" | "page";
-  /** Set after the user accepted the warning shown for very large pages. */
-  confirmed?: boolean;
-};
 
 /** Above this many layers a page scan asks for confirmation, because scanning runs on the plugin's main thread. */
 const PAGE_SCAN_WARN_NODES = 3000;
@@ -166,36 +28,6 @@ function countLayers(nodes: readonly SceneNode[]): number {
   return total;
 }
 
-type LoadPrefsRequest = {
-  type: "load-prefs";
-};
-
-type SavePrefsRequest = {
-  type: "save-prefs";
-  prefs: {
-    namingMode?: NamingMode;
-    collectionName: string;
-    modeName: string;
-    repeatedOnly: boolean;
-    autoScanSelection: boolean;
-    locale?: Locale;
-  };
-};
-
-type ModeRequest = { type: "set-mode-base" } | { type: "apply-mode-values"; modeName: string };
-
-type JournalRequest = { type: "begin-application" | "undo-application" };
-
-type ResizeWindowRequest = {
-  type: "resize-window";
-  mode: "default" | "maximized";
-};
-
-type OpenUrlRequest = {
-  type: "open-url";
-  url: string;
-};
-
 /** State that lives as long as the plugin is open. */
 const session = {
   locale: "en" as Locale,
@@ -205,15 +37,13 @@ const session = {
   /** "page" scans every top-level layer; later operations keep that scope until the next scan. */
   scanScope: "selection" as "selection" | "page",
   scannedScope: "selection" as "selection" | "page",
-  modeBaseIds: [] as string[],
-};
+  modeBaseIds: [] as string[] };
 
 /** State of the message being handled; reset for every message. */
 const operation = {
   requestId: undefined as number | undefined,
   selection: null as readonly SceneNode[] | null,
-  failures: [] as Array<{ target: string; field: string; reason: string }>,
-};
+  failures: [] as Array<{ target: string; field: string; reason: string }> };
 
 const AUTO_SCAN_DEBOUNCE_MS = 180;
 const DEFAULT_UI_SIZE = { width: 560, height: 720 };
@@ -257,23 +87,9 @@ figma.ui.onmessage = (message) => {
 
 function currentSelection() { return operation.selection ?? figma.currentPage.selection; }
 
-type PluginMessage =
-  | ScanRequest
-  | CreatePayload
-  | CreateTextStylesPayload
-  | CreateColorStylesPayload
-  | CreateEffectStylesPayload
-  | GenerateDesignSystemPayload
-  | LoadPrefsRequest
-  | SavePrefsRequest
-  | JournalRequest
-  | ModeRequest
-  | ResizeWindowRequest
-  | OpenUrlRequest;
-
 /** The member of the message union handled for one `type` value (some members cover several types). */
-type MessageFor<T extends string, U = PluginMessage> = U extends { type: infer X } ? (T extends X ? U : never) : never;
-type HandlerMap = { [T in PluginMessage["type"]]: (message: MessageFor<T>) => void | Promise<void> };
+type MessageFor<T extends string, U = UiMessage> = U extends { type: infer X } ? (T extends X ? U : never) : never;
+type HandlerMap = { [T in UiMessage["type"]]: (message: MessageFor<T>) => void | Promise<void> };
 
 const handlers: HandlerMap = {
   "scan-selection"(message) {
@@ -343,14 +159,13 @@ const handlers: HandlerMap = {
   },
   "open-url"(message) {
     if (typeof message.url === "string" && message.url.startsWith("https://")) figma.openExternal(message.url);
-  },
-};
+  } };
 
-const handleMessage = async (message: PluginMessage) => {
+const handleMessage = async (message: UiMessage) => {
   try {
     // Own properties only: a crafted `type` such as "toString" must not reach Object.prototype.
     if (!Object.prototype.hasOwnProperty.call(handlers, message.type)) return;
-    await (handlers[message.type] as (m: PluginMessage) => void | Promise<void>)(message);
+    await (handlers[message.type] as (m: UiMessage) => void | Promise<void>)(message);
   } catch (error) {
     const messageText = formatPlanError(error, session.locale);
     figma.notify(messageText);
@@ -872,8 +687,7 @@ function warnNoStyleCandidates(labelKey: string) {
 const STYLE_TARGET_KEYS = {
   label_text_styles: "create_text_styles",
   label_color_styles: "create_color_styles",
-  label_effect_styles: "create_effect_styles",
-} as const;
+  label_effect_styles: "create_effect_styles" } as const;
 
 function finalizeStyleCreation(
   labelKey: "label_text_styles" | "label_color_styles" | "label_effect_styles",
@@ -949,8 +763,7 @@ const createTextStyles = (payload: CreateTextStylesPayload) => createStyles<Text
   create: () => figma.createTextStyle(),
   prepare: (candidate) => loadFont(candidate.signature.fontName),
   fill: (style, candidate, lookup) => { applyTextStyleSignature(style, candidate.signature); bindVariablesToTextStyle(style, candidate, lookup); },
-  applyToSelection: applyTextStylesToSelection,
-}, payload);
+  applyToSelection: applyTextStylesToSelection }, payload);
 
 const createColorStyles = (payload: CreateColorStylesPayload) => createStyles<ColorStyleCandidate, PaintStyle>({
   label: "label_color_styles",
@@ -958,8 +771,7 @@ const createColorStyles = (payload: CreateColorStylesPayload) => createStyles<Co
   localStyles: () => figma.getLocalPaintStylesAsync(),
   create: () => figma.createPaintStyle(),
   fill: (style, candidate, lookup) => { style.paints = buildPaintStylePaints(candidate, lookup); },
-  applyToSelection: applyColorStylesToSelection,
-}, payload);
+  applyToSelection: applyColorStylesToSelection }, payload);
 
 const createEffectStyles = (payload: CreateEffectStylesPayload) => createStyles<EffectStyleCandidate, EffectStyle>({
   label: "label_effect_styles",
@@ -967,8 +779,7 @@ const createEffectStyles = (payload: CreateEffectStylesPayload) => createStyles<
   localStyles: () => figma.getLocalEffectStylesAsync(),
   create: () => figma.createEffectStyle(),
   fill: (style, candidate, lookup) => { style.effects = buildEffectStyleEffects(candidate, lookup); },
-  applyToSelection: applyEffectStylesToSelection,
-}, payload);
+  applyToSelection: applyEffectStylesToSelection }, payload);
 
 function bindVariablesToSelection(items: VariableDraft[], variableMap: Map<string, Variable>): number {
   const nodes = new Map(flattenSelection(currentSelection()).map(entry => [entry.node.id, entry.node]));
@@ -1003,23 +814,6 @@ function collectTextStyleCandidates(): TextStyleCandidate[] {
   const validSelection = currentSelection().filter(isAllowedSelectionNode);
   return collectTextStyleCandidatesFromNodes(validSelection).candidates;
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 async function applyTextStylesToSelection(candidates: TextStyleCandidate[], styleMap: Map<string, TextStyle>) {
   let applied = 0;
@@ -1245,7 +1039,4 @@ function serializeEffectStyles(candidates: EffectStyleCandidate[]) {
     occurrences: candidate.occurrences
   }));
 }
-
-
-
 
