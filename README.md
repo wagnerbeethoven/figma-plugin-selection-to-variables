@@ -178,6 +178,7 @@ npm run lint
 
 - `src/code.ts`, `src/ui.ts`, `src/ui.html`, `src/ui.css` - the two entry points (plugin backend and UI), the UI template and its styles. `src/shared/protocol.ts` holds the message types between them. The build bundles them into `dist/`
 - `src/backend/` - code that only runs in the plugin backend:
+  - `session.ts` - state shared by the handlers and `postToUi` (`post.ts`, the only way to message the UI); `scan.ts` - scan and result payloads; `variables.ts` - preview and creation of variables and collections; `styles.ts` - text, color and effect styles; `binding.ts` - safe binding of variables and font loading
   - `scan-items.ts` collects token candidates (colors, text, sizes, spacing) from layers; `style-candidates.ts` reads and names text, color and effect styles
   - `value-helpers.ts`, `node-access.ts` - value helpers, type guards and typed access to node properties
   - `contrast-scan.ts` - WCAG contrast of text over its background
