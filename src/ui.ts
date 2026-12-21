@@ -1,3 +1,4 @@
+import type { BackendHandlers, BackendMessage } from "./shared/protocol";
 import { reconcileReview, matchesSearch } from "./ui/review";
 import { buildVariablePlan } from "./shared/variable-plan";
 import { formatPlanError } from "./shared/plan-errors";
@@ -484,13 +485,13 @@ windowToggleButtonEl.addEventListener("click", () => {
 });
 
 // ── Plugin message handler ────────────────────────────────────────────────────
-const messageHandlers: Record<string, (message: any) => void> = {
+const messageHandlers: BackendHandlers = {
   "guide-progress"(message) {
-    if (!requests.pending.has(message.requestId)) return;
+    if (message.requestId === undefined || !requests.pending.has(message.requestId)) return;
     guideStatusEl.textContent = message.message; return;
   },
   "guide-summary"(message) {
-    if (!requests.pending.has(message.requestId)) return;
+    if (message.requestId === undefined || !requests.pending.has(message.requestId)) return;
     guideStatusEl.textContent = "";
     const summary = document.createElement("p"); summary.textContent = guideText(message.failed ? "failed" : "result", state.locale, { count: message.count }); guideResultEl.append(summary);
     if (Array.isArray(message.missingFonts) && message.missingFonts.length) {
@@ -505,11 +506,11 @@ const messageHandlers: Record<string, (message: any) => void> = {
     if (message.requestId !== preview.requestId) return;
     clearPreviewRecovery();
     preview.valid = !message.error;
-    preview.entryCount = message.error ? undefined : message.entries.length;
+    preview.entryCount = message.error ? undefined : (message.entries ?? []).length;
     previewEl.replaceChildren();
     if (message.error) { showPreviewRecovery(formatPlanError(message.errorDetail ?? message.error, state.locale)); }
     else {
-      renderPreviewEntries(message.entries);
+      renderPreviewEntries(message.entries ?? []);
     }
     syncCreateActions(); return;
   },
@@ -573,9 +574,9 @@ const messageHandlers: Record<string, (message: any) => void> = {
     state.items = reconcileReview(message.items as UiItem[], state.items, reviewKey, item => !(semanticNaming && item.type === "STRING"),
       modeChanged ? name => migrateNamePrefix(name, namingModeEl.value as NamingMode) : undefined);
     lastScannedNaming = namingModeEl.value;
-    state.colorStyles = reconcileReview(Array.isArray(message.colorStyles) ? message.colorStyles : [], state.colorStyles, (item: UiColorStyle) => item.key);
-    state.effectStyles = reconcileReview(Array.isArray(message.effectStyles) ? message.effectStyles : [], state.effectStyles, (item: UiEffectStyle) => item.key);
-    state.textStyles = reconcileReview(Array.isArray(message.textStyles) ? message.textStyles : [], state.textStyles, (item: UiTextStyle) => item.key);
+    state.colorStyles = reconcileReview(Array.isArray(message.colorStyles) ? message.colorStyles as UiColorStyle[] : [], state.colorStyles, (item: UiColorStyle) => item.key);
+    state.effectStyles = reconcileReview(Array.isArray(message.effectStyles) ? message.effectStyles as UiEffectStyle[] : [], state.effectStyles, (item: UiEffectStyle) => item.key);
+    state.textStyles = reconcileReview(Array.isArray(message.textStyles) ? message.textStyles as UiTextStyle[] : [], state.textStyles, (item: UiTextStyle) => item.key);
     const changedCount = state.items.filter(item => item.changed).length;
     if (changedCount) showToast("warning", t("review_changed", state.locale, {count:changedCount}));
     scheduleImpactPreview();
@@ -604,28 +605,6 @@ const messageHandlers: Record<string, (message: any) => void> = {
       else setActiveTab("effects");
       stepTo(2);
     }
-    return;
-  },
-  "text-styles-result"(message) {
-    state.textStyles = Array.isArray(message.textStyles)
-      ? message.textStyles.map((s: UiTextStyle) => ({ ...s, include: s.include ?? true }))
-      : [];
-    state.textStyleDiagnostics = message.textStyleDiagnostics ?? state.textStyleDiagnostics;
-    render();
-    return;
-  },
-  "color-styles-result"(message) {
-    state.colorStyles = Array.isArray(message.colorStyles)
-      ? message.colorStyles.map((s: UiColorStyle) => ({ ...s, include: s.include ?? true }))
-      : [];
-    render();
-    return;
-  },
-  "effect-styles-result"(message) {
-    state.effectStyles = Array.isArray(message.effectStyles)
-      ? message.effectStyles.map((s: UiEffectStyle) => ({ ...s, include: s.include ?? true }))
-      : [];
-    render();
     return;
   },
   "prefs-loaded"(message) {
@@ -659,10 +638,10 @@ const messageHandlers: Record<string, (message: any) => void> = {
 };
 
 window.addEventListener("message", (event: MessageEvent) => {
-  const message = event.data.pluginMessage;
+  const message = event.data.pluginMessage as BackendMessage | undefined;
   // Own properties only: a message type such as "toString" must not reach Object.prototype.
   if (!message || !Object.prototype.hasOwnProperty.call(messageHandlers, message.type)) return;
-  messageHandlers[message.type](message);
+  (messageHandlers[message.type] as (message: BackendMessage) => void)(message);
 });
 
 searchEl.addEventListener("input", () => {

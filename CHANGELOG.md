@@ -9,7 +9,8 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Internal
 
-- Message types between the UI and the backend moved from `src/code.ts` to `src/shared/protocol.ts` (`UiMessage` is the union the backend handles).
+- Message types between the UI and the backend moved from `src/code.ts` to `src/shared/protocol.ts`. `UiMessage` is what the backend handles; `BackendMessage` is what it posts, sent only through `postToUi` and handled by a typed `BackendHandlers` map in the UI.
+- `src/code.ts` (1050 lines) split into `backend/session`, `scan`, `variables`, `styles` and `binding`; the entry file keeps only startup and message routing. Removed three UI handlers for messages the backend never sent.
 - Styles moved from `src/ui.html` to `src/ui.css` and are inlined into `dist/ui.html` by the build; the watch test covers CSS changes. GitHub Actions runs `npm run check` and `npm run build` on every push and pull request.
 - Source split into `src/backend`, `src/shared` and `src/ui`; docs moved to `docs/`; local settings are no longer tracked.
 - Added ESLint (`npm run lint`), `npm run typecheck` and `npm run check`; removed the dead code the linter found.

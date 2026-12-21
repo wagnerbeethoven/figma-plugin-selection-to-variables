@@ -1,3 +1,4 @@
+import { postToUi } from "./post";
 import { guideText } from "../shared/guide-i18n";
 import { type Locale, t } from "../shared/i18n";
 
@@ -46,7 +47,7 @@ export async function generateDesignSystem(payload: GenerateDesignSystemPayload,
   const frames: FrameNode[] = [];
   guideMissingFonts.clear();
   const progress = async (section: string) => {
-    figma.ui.postMessage({ type: "guide-progress", requestId: host.requestId(), message: section });
+    postToUi({ type: "guide-progress", requestId: host.requestId(), message: section });
     host.postFeedback("info", section);
     // Give the UI a chance to paint before creating the next section.
     await new Promise<void>(resolve => setTimeout(resolve, 0));
@@ -95,7 +96,7 @@ export async function generateDesignSystem(payload: GenerateDesignSystemPayload,
     failed = true;
     throw error;
   } finally {
-    figma.ui.postMessage({ type: "guide-summary", requestId: host.requestId(), count: frames.length, failed, missingFonts: [...guideMissingFonts] });
+    postToUi({ type: "guide-summary", requestId: host.requestId(), count: frames.length, failed, missingFonts: [...guideMissingFonts] });
   }
 }
 

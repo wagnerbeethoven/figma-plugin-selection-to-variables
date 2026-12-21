@@ -7,7 +7,9 @@ import type { GenerateDesignSystemPayload } from "../backend/design-guide";
 import type { RawItem, ItemGroup } from "../backend/scan-items";
 import type { TextStyleDiagnostics } from "../backend/style-candidates";
 import type { RgbaValue } from "../backend/value-helpers";
+import type { ModeResult } from "../backend/second-mode";
 import type { Locale } from "./i18n";
+import type { PlanErrorDetail } from "./plan-errors";
 import type { NamingMode, TokenBinding } from "./naming";
 import type { GridConfig, VariableKind } from "./shared";
 
@@ -188,3 +190,29 @@ export type UiMessage =
   | ModeRequest
   | ResizeWindowRequest
   | OpenUrlRequest;
+
+export type OperationFailure = { target: string; field: string; reason: string };
+
+export type PreviewEntry = { name: string; action: string; primitive?: string; linked?: string; matchedFrom?: string };
+
+/** Backend → UI. Each message is posted with `postToUi`, so a typo or a missing field fails the typecheck. */
+export type BackendMessage =
+  | BackendReadyPayload
+  | CollectionsLoadedPayload
+  | FeedbackPayload
+  | ScanPayload
+  | { type: "prefs-loaded"; prefs: Partial<SavePrefsRequest["prefs"]> }
+  | { type: "selection-updated"; selectionCount: number }
+  | { type: "scan-large"; layers: number; requestId?: number }
+  | { type: "operation-complete"; requestId: number; failures: OperationFailure[] }
+  | { type: "journal-state"; count: number }
+  | { type: "creation-preview"; requestId?: number; entries?: PreviewEntry[]; error?: string; errorDetail?: PlanErrorDetail }
+  | { type: "creation-summary"; target: string; created: number; reused: number; updated: number; linked?: number; applied?: number; primitivesCreated?: number }
+  | { type: "mode-base-set"; count: number }
+  | ({ type: "mode-values-result" } & ModeResult)
+  | { type: "undo-result"; restored: number; partial: number; skipped: number }
+  | { type: "guide-progress"; requestId?: number; message: string }
+  | { type: "guide-summary"; requestId?: number; count: number; failed: boolean; missingFonts: string[] };
+
+/** One UI handler per backend message type; the compiler flags a type with no handler. */
+export type BackendHandlers = { [K in BackendMessage["type"]]: (message: Extract<BackendMessage, { type: K }>) => void };
